@@ -1,10 +1,10 @@
 import { env } from '../config/env';
 
 /**
- * When Match is open: evenings, Lagos time (8pm to 10pm at GMT+1 by default).
+ * When Match is open: evenings, Lagos time (8pm to 11pm at GMT+1 by default).
  *
  * Concentrating everyone into one short window is what makes a live matching
- * app work while it is small: two hours with people in them beat a day of
+ * app work while it is small: three hours with people in them beat a day of
  * empty lines. All times returned are epoch milliseconds.
  */
 
@@ -38,7 +38,7 @@ export interface MatchLate {
 }
 
 /**
- * The Match+ late window: from closing time for `matchLateHours` (10pm to
+ * The Match+ late window: from closing time for `matchLateHours` (11pm to
  * midnight by default). Only members may join the line in it.
  */
 export function lateAt(now = Date.now()): MatchLate {

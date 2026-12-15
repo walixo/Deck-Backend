@@ -37,12 +37,32 @@ const countryField = z
   .toUpperCase()
   .regex(/^([A-Z]{2})?$/, 'Choose a country');
 
+/** Whole years, 18 and over: Match is adults only, whatever the checkbox says. */
+const ageField = z.coerce
+  .number({ invalid_type_error: 'Enter your age', required_error: 'Enter your age' })
+  .int('Enter your age in whole years')
+  .min(18, 'Match is for people 18 and over')
+  .max(99, 'Enter your real age');
+/* Line breaks are flattened: a bio is one line wherever it is shown. */
+const cityField = z
+  .string({ required_error: 'Enter your city' })
+  .trim()
+  .min(1, 'Enter your city')
+  .max(60, 'Cities are up to 60 characters');
+const bioField = z
+  .string({ required_error: 'Write a line about yourself' })
+  .transform((value) => value.replace(/\s+/g, ' ').trim())
+  .pipe(z.string().min(1, 'Write a line about yourself').max(160, 'Keep it to 160 characters'));
+
 export const createMatchProfileSchema = z
   .object({
     gender: z.enum(MATCH_GENDERS),
     x: xField.optional(),
     instagram: instagramField.optional(),
     country: countryField.optional(),
+    age: ageField,
+    city: cityField,
+    bio: bioField,
     adult: z.literal(true, { errorMap: () => ({ message: 'Match is for people 18 and over' }) }),
     /** A friend's invite code, from the link they shared. */
     invite: z.string().trim().max(20).optional(),
@@ -56,6 +76,9 @@ export const updateMatchProfileSchema = z
     /* Accepted so a client may resend its whole form; a different value is refused. */
     gender: z.enum(MATCH_GENDERS).optional(),
     country: countryField.optional(),
+    age: ageField.optional(),
+    city: cityField.optional(),
+    bio: bioField.optional(),
     billing: z.enum(MATCH_BILLINGS).optional(),
   })
   .strict();

@@ -57,6 +57,17 @@ export interface IMatchProfile extends Document {
   billing: MatchBilling;
   /** ISO 3166 country code they chose, e.g. NG. Empty until asked. Matching prefers the same one. */
   country: string;
+  /**
+   * Their age as they gave it, and when they gave it. Stored as given rather
+   * than as a birthday, which Match never asks for; the age shown is this plus
+   * the whole years since `ageAt`. Null on profiles made before it was asked.
+   */
+  age: number | null;
+  ageAt: Date | null;
+  /** The city they typed, free text. Empty on profiles made before it was asked. */
+  city: string;
+  /** A line about themselves, up to 160 characters. Empty until written. */
+  bio: string;
   /** Match+ runs until this moment; null or past means not a member. */
   plusUntil: Date | null;
   /** When staff approved their selfie check; shown as a Verified badge. */
@@ -101,6 +112,10 @@ const profileSchema = new Schema<IMatchProfile>(
     },
     billing: { type: String, enum: MATCH_BILLINGS, default: 'second' },
     country: { type: String, default: '', uppercase: true, match: /^([A-Z]{2})?$/ },
+    age: { type: Number, default: null, min: 18, max: 99 },
+    ageAt: { type: Date, default: null },
+    city: { type: String, default: '', trim: true, maxlength: 60 },
+    bio: { type: String, default: '', trim: true, maxlength: 160 },
     plusUntil: { type: Date, default: null },
     verifiedAt: { type: Date, default: null },
     inviteCode: { type: String, default: null },

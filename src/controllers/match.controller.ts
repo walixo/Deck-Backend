@@ -37,6 +37,14 @@ const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const BAN_MS = 7 * 24 * 60 * 60 * 1000;
 const SIGNAL_MAX_BYTES = 16 * 1024;
 
+/** The age they gave, plus the whole years since they gave it. */
+function currentAge(profile: IMatchProfile): number | null {
+  if (profile.age == null) return null;
+  if (!profile.ageAt) return profile.age;
+  const years = Math.floor((Date.now() - profile.ageAt.getTime()) / (365.25 * 24 * 60 * 60 * 1000));
+  return profile.age + Math.max(0, years);
+}
+
 const banned = (profile: IMatchProfile) =>
   Boolean(profile.bannedUntil && profile.bannedUntil.getTime() > Date.now());
 
@@ -53,6 +61,9 @@ function toProfileResponse(profile: IMatchProfile, pings = false) {
     verified: Boolean(profile.verifiedAt),
     billing: profile.billing ?? 'second',
     country: profile.country ?? '',
+    age: currentAge(profile),
+    city: profile.city ?? '',
+    bio: profile.bio ?? '',
     streak: streakView(profile),
   };
 }
@@ -114,7 +125,7 @@ export async function requestSection(req: Request, res: Response): Promise<void>
   res.json({ success: true, data: toProfileResponse(profile) });
 }
 
-/** First visit: gender and the adult check. */
+/** First visit: gender, the adult check, and age, city and a bio. */
 export async function createMe(req: Request, res: Response): Promise<void> {
   const input = req.body as CreateMatchProfileInput;
   const existing = await MatchProfile.findOne({ user: req.user!._id });
@@ -125,6 +136,10 @@ export async function createMe(req: Request, res: Response): Promise<void> {
     if (input.x !== undefined) existing.x = input.x;
     if (input.instagram !== undefined) existing.instagram = input.instagram;
     if (input.country !== undefined) existing.country = input.country;
+    existing.age = input.age;
+    existing.ageAt = new Date();
+    existing.city = input.city;
+    existing.bio = input.bio;
     await existing.save();
     hub.update(presence(existing));
     res.json({ success: true, data: toProfileResponse(existing) });
@@ -136,6 +151,10 @@ export async function createMe(req: Request, res: Response): Promise<void> {
     x: input.x ?? '',
     instagram: input.instagram ?? '',
     country: input.country ?? '',
+    age: input.age,
+    ageAt: new Date(),
+    city: input.city,
+    bio: input.bio,
     adultAt: new Date(),
     /* An unknown or own code is ignored, not refused: it shouldn't block signing up. */
     invitedBy: await inviterFor(input.invite, req.user!._id),
@@ -143,7 +162,7 @@ export async function createMe(req: Request, res: Response): Promise<void> {
   res.status(201).json({ success: true, data: toProfileResponse(profile) });
 }
 
-/** Changes the X or Instagram username. The section stays as it was set. */
+/** Changes usernames, country, age, city, bio or billing. The section stays as it was set. */
 export async function updateMe(req: Request, res: Response): Promise<void> {
   const input = req.body as UpdateMatchProfileInput;
   const profile = await MatchProfile.findOne({ user: req.user!._id });
@@ -155,6 +174,12 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   if (input.instagram !== undefined) profile.instagram = input.instagram;
   if (input.country !== undefined) profile.country = input.country;
   if (input.billing !== undefined) profile.billing = input.billing;
+  if (input.age !== undefined) {
+    profile.age = input.age;
+    profile.ageAt = new Date();
+  }
+  if (input.city !== undefined) profile.city = input.city;
+  if (input.bio !== undefined) profile.bio = input.bio;
   await profile.save();
   hub.update(presence(profile));
   res.json({ success: true, data: toProfileResponse(profile) });

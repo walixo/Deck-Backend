@@ -260,7 +260,7 @@ export async function startVerification(req: Request, res: Response): Promise<vo
   res.json({ success: true, data: { prompt } });
 }
 
-/** Step two: the selfie, paid for from credit and queued for staff. */
+/** Step two: the selfie, queued for staff. Free now; `spend` is a no-op at zero. */
 export async function submitVerification(req: Request, res: Response): Promise<void> {
   const { photo } = req.body as MatchVerificationInput;
   const profile = await profileOf(req);

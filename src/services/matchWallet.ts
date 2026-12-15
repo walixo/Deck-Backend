@@ -34,7 +34,13 @@ export const MATCH_PRICES = {
   /** Paid time by the second: ₦2, about ₦120 a minute, for those who'd rather pay for what they use. */
   second: 2_00,
   gift: { rose: 200_00, drink: 500_00 } satisfies Record<MatchGiftKind, number>,
-  badge: 500_00,
+  /*
+   * Free. Verification is a safety feature, and charging for it made anyone
+   * who hadn't paid look less trustworthy. Kept as a price rather than removed
+   * so `spend` and the decline refund both still read it; at zero they do
+   * nothing.
+   */
+  badge: 0,
   plus: 1_500_00,
 } as const;
 
