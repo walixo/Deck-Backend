@@ -9,6 +9,7 @@ import { inviterFor, inviteSummary } from '../services/matchInvites';
 import { recapFor, streakView } from '../services/matchStreaks';
 import { tonight } from '../services/matchNights';
 import { pushPublicKey } from '../services/matchPing';
+import { HANDLE_COOLDOWN_MS } from '../services/gameId';
 import { iceServersFor } from '../services/matchRelay';
 import { isPlus } from '../services/matchWallet';
 import { ApiError } from '../utils/ApiError';
@@ -45,6 +46,42 @@ function currentAge(profile: IMatchProfile): number | null {
   return profile.age + Math.max(0, years);
 }
 
+/**
+ * Gives a profile a Match handle, or changes it. Choosing the first one is
+ * free; after that it changes at most once every 30 days, so the people
+ * someone swapped with can still recognise who is calling. Saved by the
+ * caller; a taken handle is refused here, and the unique index settles a race.
+ */
+async function chooseHandle(profile: IMatchProfile, handle: string): Promise<void> {
+  if (profile.handle === handle) return;
+  const changed = profile.handleChangedAt;
+  if (profile.handle && changed && Date.now() - changed.getTime() < HANDLE_COOLDOWN_MS) {
+    const next = new Date(changed.getTime() + HANDLE_COOLDOWN_MS);
+    throw ApiError.badRequest('Some fields need your attention', [
+      {
+        field: 'handle',
+        message: `You can change your Match handle again on ${next.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}`,
+      },
+    ]);
+  }
+  if (await MatchProfile.exists({ handle, _id: { $ne: profile._id } })) throw handleTaken();
+  if (profile.handle) profile.handleChangedAt = new Date();
+  profile.handle = handle;
+}
+
+const handleTaken = () =>
+  new ApiError(409, 'That handle is taken', [{ field: 'handle', message: 'That handle is taken' }]);
+
+/** Saves a profile, turning a handle that was taken in the meantime into the usual answer. */
+async function saveProfile(profile: IMatchProfile): Promise<void> {
+  try {
+    await profile.save();
+  } catch (error) {
+    if ((error as { code?: number }).code === 11000) throw handleTaken();
+    throw error;
+  }
+}
+
 const banned = (profile: IMatchProfile) =>
   Boolean(profile.bannedUntil && profile.bannedUntil.getTime() > Date.now());
 
@@ -53,6 +90,7 @@ function toProfileResponse(profile: IMatchProfile, pings = false) {
     gender: profile.gender,
     x: profile.x,
     instagram: profile.instagram,
+    handle: profile.handle ?? '',
     bannedUntil: banned(profile) ? profile.bannedUntil : null,
     sectionRequested: Boolean(profile.sectionRequest),
     pings,
@@ -135,21 +173,24 @@ export async function createMe(req: Request, res: Response): Promise<void> {
     }
     if (input.x !== undefined) existing.x = input.x;
     if (input.instagram !== undefined) existing.instagram = input.instagram;
+    if (input.handle !== undefined) await chooseHandle(existing, input.handle);
     if (input.country !== undefined) existing.country = input.country;
     existing.age = input.age;
     existing.ageAt = new Date();
     existing.city = input.city;
     existing.bio = input.bio;
-    await existing.save();
+    await saveProfile(existing);
     hub.update(presence(existing));
     res.json({ success: true, data: toProfileResponse(existing) });
     return;
   }
-  const profile = await MatchProfile.create({
+  if (input.handle && (await MatchProfile.exists({ handle: input.handle }))) throw handleTaken();
+  const profile = new MatchProfile({
     user: req.user!._id,
     gender: input.gender,
     x: input.x ?? '',
     instagram: input.instagram ?? '',
+    handle: input.handle || null,
     country: input.country ?? '',
     age: input.age,
     ageAt: new Date(),
@@ -159,10 +200,11 @@ export async function createMe(req: Request, res: Response): Promise<void> {
     /* An unknown or own code is ignored, not refused: it shouldn't block signing up. */
     invitedBy: await inviterFor(input.invite, req.user!._id),
   });
+  await saveProfile(profile);
   res.status(201).json({ success: true, data: toProfileResponse(profile) });
 }
 
-/** Changes usernames, country, age, city, bio or billing. The section stays as it was set. */
+/** Changes the Match handle, usernames, country, age, city, bio or billing. The section stays as it was set. */
 export async function updateMe(req: Request, res: Response): Promise<void> {
   const input = req.body as UpdateMatchProfileInput;
   const profile = await MatchProfile.findOne({ user: req.user!._id });
@@ -172,6 +214,7 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   }
   if (input.x !== undefined) profile.x = input.x;
   if (input.instagram !== undefined) profile.instagram = input.instagram;
+  if (input.handle !== undefined) await chooseHandle(profile, input.handle);
   if (input.country !== undefined) profile.country = input.country;
   if (input.billing !== undefined) profile.billing = input.billing;
   if (input.age !== undefined) {
@@ -180,7 +223,7 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   }
   if (input.city !== undefined) profile.city = input.city;
   if (input.bio !== undefined) profile.bio = input.bio;
-  await profile.save();
+  await saveProfile(profile);
   hub.update(presence(profile));
   res.json({ success: true, data: toProfileResponse(profile) });
 }
@@ -313,6 +356,7 @@ export async function share(req: Request, res: Response): Promise<void> {
   const result = hub.share(String(req.user!._id), callId, {
     x: profile.x,
     instagram: profile.instagram,
+    handle: profile.handle ?? '',
   });
   await MatchCall.updateOne(
     { callId },
@@ -411,11 +455,14 @@ export async function matches(req: Request, res: Response): Promise<void> {
     .limit(30);
   const others = calls.map((call) => (String(call.male) === String(me) ? call.female : call.male));
   const [profiles, gifts] = await Promise.all([
-    MatchProfile.find({ user: { $in: others } }).select('user x instagram verifiedAt'),
+    MatchProfile.find({ user: { $in: others } }).select('user x instagram handle verifiedAt'),
     MatchGift.find({ callId: { $in: calls.map((call) => call.callId) } }).sort({ createdAt: 1 }),
   ]);
   const handles = new Map(
-    profiles.map((p) => [String(p.user), { x: p.x, instagram: p.instagram }]),
+    profiles.map((p) => [
+      String(p.user),
+      { x: p.x, instagram: p.instagram, handle: p.handle ?? '' },
+    ]),
   );
   const verified = new Set(profiles.filter((p) => p.verifiedAt).map((p) => String(p.user)));
   const giftsFor = (callId: string) =>
@@ -427,11 +474,62 @@ export async function matches(req: Request, res: Response): Promise<void> {
     data: calls
       .map((call, index) => ({
         callId: call.callId,
-        handles: handles.get(String(others[index])) ?? { x: '', instagram: '' },
+        handles: handles.get(String(others[index])) ?? { x: '', instagram: '', handle: '' },
         verified: verified.has(String(others[index])),
         gifts: giftsFor(call.callId),
         at: call.revealedAt,
       }))
-      .filter((match) => match.handles.x || match.handles.instagram),
+      .filter((match) => match.handles.x || match.handles.instagram || match.handles.handle),
   });
+}
+
+/**
+ * Calls back someone from "Your matches", named by the call where the two of
+ * them swapped. Both need a Match handle — it is how each sees who is calling
+ * — and a block either way, or a pause, stops it.
+ */
+export async function ring(req: Request, res: Response): Promise<void> {
+  const mine = await ready(req);
+  const me = mine.user;
+  const call = await MatchCall.findOne({
+    callId: String(req.params.callId),
+    revealedAt: { $ne: null },
+    $or: [{ male: me }, { female: me }],
+  }).select('male female');
+  if (!call) throw ApiError.notFound('You can only call back people you swapped with');
+  const other = call.male.equals(me) ? call.female : call.male;
+  const theirs = await MatchProfile.findOne({ user: other });
+  if (!mine.handle) throw ApiError.badRequest('Choose your Match handle first');
+  if (!theirs?.handle) throw ApiError.conflict('They haven’t chosen a Match handle yet');
+  if (
+    banned(theirs) ||
+    mine.blocked.some((id) => id.equals(other)) ||
+    theirs.blocked.some((id) => id.equals(me))
+  ) {
+    throw ApiError.conflict(`@${theirs.handle} can’t take calls right now`);
+  }
+  res.json({
+    success: true,
+    data: hub.ring(
+      String(me),
+      String(other),
+      { handle: mine.handle, verified: Boolean(mine.verifiedAt) },
+      { handle: theirs.handle },
+      isPlus(mine) && isPlus(theirs),
+    ),
+  });
+}
+
+export function answerRing(req: Request, res: Response): void {
+  res.json({ success: true, data: hub.answer(String(req.user!._id), String(req.params.ringId)) });
+}
+
+export function declineRing(req: Request, res: Response): void {
+  hub.decline(String(req.user!._id), String(req.params.ringId));
+  res.json({ success: true, data: { declined: true } });
+}
+
+export function hangUpRing(req: Request, res: Response): void {
+  hub.hangUpRing(String(req.user!._id), String(req.params.ringId));
+  res.json({ success: true, data: { cancelled: true } });
 }

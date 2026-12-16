@@ -12,6 +12,7 @@ import {
 import { Router } from 'express';
 import {
   again,
+  answerRing,
   callQuality,
   connected,
   invite,
@@ -20,8 +21,10 @@ import {
   iceServers,
   keepTalking,
   createMe,
+  declineRing,
   extend,
   getMe,
+  hangUpRing,
   joinQueue,
   leaveCall,
   leaveQueue,
@@ -29,6 +32,7 @@ import {
   online,
   report,
   requestSection,
+  ring,
   share,
   stopPaying,
   signal,
@@ -101,6 +105,11 @@ router.post(
 router.post('/push', auth, validate(matchPushSchema), asyncHandler(subscribePush));
 router.delete('/push', auth, asyncHandler(unsubscribePush));
 router.get('/matches', auth, asyncHandler(matches));
+/* Calling back someone you swapped with, by Match handle. */
+router.post('/matches/:callId/ring', queueLimiter, auth, asyncHandler(ring));
+router.post('/rings/:ringId/answer', auth, answerRing);
+router.post('/rings/:ringId/decline', auth, declineRing);
+router.delete('/rings/:ringId', auth, hangUpRing);
 router.get('/stream', auth, asyncHandler(stream));
 router.post('/queue', queueLimiter, auth, asyncHandler(joinQueue));
 router.delete('/queue', auth, leaveQueue);

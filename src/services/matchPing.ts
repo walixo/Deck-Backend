@@ -1,7 +1,7 @@
 import webpush from 'web-push';
 import { MatchProfile, MatchPush, type MatchGender } from '../models/MatchProfile';
 import { hoursAt } from './matchHours';
-import { isOnline, onArrival } from './matchHub';
+import { isOnline, onArrival, onRingAway } from './matchHub';
 import { pushPublicKey } from './vapid';
 
 export { pushPublicKey };
@@ -58,22 +58,43 @@ export async function pingFor(arrived: MatchGender): Promise<void> {
   for (const profile of due) {
     const userId = String(profile.user);
     if (isOnline(userId)) continue;
-    const devices = await MatchPush.find({ user: profile.user });
-    let delivered = false;
-    for (const device of devices) {
-      try {
-        await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys }, payload, {
-          TTL: 15 * 60,
-        });
-        delivered = true;
-      } catch (error) {
-        /* The browser unsubscribed or the subscription expired: forget it. */
-        const status = (error as { statusCode?: number }).statusCode;
-        if (status === 404 || status === 410) await MatchPush.deleteOne({ _id: device._id });
-      }
+    if (await pushTo(userId, payload, 15 * 60)) {
+      await MatchProfile.updateOne({ _id: profile._id }, { pingedAt: new Date() });
     }
-    if (delivered) await MatchProfile.updateOne({ _id: profile._id }, { pingedAt: new Date() });
   }
+}
+
+/** Sends one notification to every device someone turned pings on for. True if any took it. */
+async function pushTo(userId: string, payload: string, ttlSeconds: number): Promise<boolean> {
+  const devices = await MatchPush.find({ user: userId });
+  let delivered = false;
+  for (const device of devices) {
+    try {
+      await webpush.sendNotification({ endpoint: device.endpoint, keys: device.keys }, payload, {
+        TTL: ttlSeconds,
+      });
+      delivered = true;
+    } catch (error) {
+      /* The browser unsubscribed or the subscription expired: forget it. */
+      const status = (error as { statusCode?: number }).statusCode;
+      if (status === 404 || status === 410) await MatchPush.deleteOne({ _id: device._id });
+    }
+  }
+  return delivered;
+}
+
+/**
+ * Someone they swapped with is calling them back while they're away. Not
+ * limited like "someone's free" pings: it's one person, by name, and it
+ * rings only for 40 seconds, so the notification lapses with it.
+ */
+export async function pingRing(userId: string, callerHandle: string): Promise<void> {
+  const payload = JSON.stringify({
+    title: `@${callerHandle} is calling`,
+    body: 'Open Match in the next few seconds to pick up.',
+    url: '/',
+  });
+  await pushTo(userId, payload, 40);
 }
 
 /** Starts listening for arrivals. Called once when the server starts. */
@@ -81,5 +102,8 @@ export function startMatchPings(): void {
   if (!pushPublicKey()) return;
   onArrival((gender) => {
     void pingFor(gender).catch(() => undefined);
+  });
+  onRingAway((userId, callerHandle) => {
+    void pingRing(userId, callerHandle).catch(() => undefined);
   });
 }

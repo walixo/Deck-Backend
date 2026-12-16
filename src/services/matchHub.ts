@@ -87,6 +87,8 @@ interface Call {
   again: Set<string>;
   /** These two had both asked to talk again; this call is that. */
   reunion: boolean;
+  /** One called the other back by Match handle. */
+  callback: boolean;
   timer: NodeJS.Timeout | null;
 }
 
@@ -144,6 +146,29 @@ const talked = new Map<string, number>();
 const againPairs = new Map<string, number>();
 
 const pairKey = (a: string, b: string) => [a, b].sort().join(':');
+
+/**
+ * Someone calling back a person they swapped with, by Match handle. It rings
+ * for `RING_MS`: the other person answers or declines, the caller hangs up, or
+ * it is missed. Someone away from Match gets a push, and the ring is waiting
+ * for them if they open Match before it stops. One ring per caller, and one
+ * per person being called.
+ */
+interface Ring {
+  id: string;
+  from: string;
+  to: string;
+  /** What the person being called sees: the caller's Match handle and badge. */
+  caller: { handle: string; verified: boolean };
+  /** What the caller sees: the handle they are calling. */
+  callee: { handle: string };
+  until: number;
+  timer: NodeJS.Timeout;
+}
+const RING_MS = 40_000;
+const rings = new Map<string, Ring>();
+const ringFrom = (userId: string) => [...rings.values()].find((ring) => ring.from === userId);
+const ringTo = (userId: string) => [...rings.values()].find((ring) => ring.to === userId);
 
 /* ------------------------------------------------------------ writing --- */
 
@@ -277,6 +302,7 @@ function snapshot(person: Person) {
             reunion: call.reunion,
           }
         : null,
+    ring: ringView(person.userId),
     serverNow: Date.now(),
   };
 }
@@ -370,6 +396,10 @@ function depart(userId: string): void {
     const call = calls.get(person.callId);
     if (call) end(call, 'left', userId);
   }
+  /* Whoever they were calling stops hearing it; a ring to them keeps going,
+     since a push may yet bring them back. */
+  const calling = ringFrom(userId);
+  if (calling) stopRing(calling, 'cancelled');
   people.delete(userId);
   announceOnline();
   announceQueue();
@@ -488,7 +518,7 @@ function pairUp(): void {
 
 /* ------------------------------------------------------------ the call --- */
 
-function begin(man: Person, woman: Person): void {
+function begin(man: Person, woman: Person, callback = false): void {
   const call: Call = {
     id: `mc_${randomBytes(9).toString('base64url')}`,
     male: man.userId,
@@ -509,6 +539,7 @@ function begin(man: Person, woman: Person): void {
     promptSwaps: 0,
     again: new Set(),
     reunion: againPairs.has(pairKey(man.userId, woman.userId)),
+    callback,
     timer: null,
   };
   calls.set(call.id, call);
@@ -527,6 +558,7 @@ function begin(man: Person, woman: Person): void {
       them: { verified: partner.verified },
       prompt: call.prompt,
       reunion: call.reunion,
+      callback: call.callback,
     });
   }
   recent.set(pairKey(man.userId, woman.userId), call.matchedAt);
@@ -540,6 +572,7 @@ function begin(man: Person, woman: Person): void {
     matchedAt: new Date(call.matchedAt),
     maleWaitMs: waits.male,
     femaleWaitMs: waits.female,
+    callback,
   }).catch(() => undefined);
 }
 
@@ -917,8 +950,8 @@ export function share(
   if (call.endReason !== 'time')
     throw ApiError.conflict('You can share once your two minutes are up');
   if (Date.now() > call.shareUntil) throw ApiError.conflict('The time to share has passed');
-  if (!handles.x && !handles.instagram) {
-    throw ApiError.badRequest('Add your X or Instagram username first');
+  if (!handles.x && !handles.instagram && !handles.handle) {
+    throw ApiError.badRequest('Add a Match handle, X or Instagram first');
   }
   call.shares.set(userId, handles);
   if (call.shares.size === 2 && !call.revealed) {
@@ -928,6 +961,139 @@ export function share(
     }
   }
   return { revealed: call.revealed };
+}
+
+/* -------------------------------------------------------- calling back --- */
+
+/* Someone is being called while away from Match: a listener (the pinger)
+   may push it to their phone. */
+let ringAwayListener: ((userId: string, callerHandle: string) => void) | null = null;
+export function onRingAway(listener: (userId: string, callerHandle: string) => void): void {
+  ringAwayListener = listener;
+}
+
+export type RingEnd = 'answered' | 'declined' | 'cancelled' | 'missed';
+
+/** A ring as one of its two people sees it. */
+function ringView(userId: string) {
+  const ring = ringTo(userId) ?? ringFrom(userId);
+  if (!ring) return null;
+  const incoming = ring.to === userId;
+  return {
+    ringId: ring.id,
+    direction: incoming ? ('in' as const) : ('out' as const),
+    handle: incoming ? ring.caller.handle : ring.callee.handle,
+    verified: incoming ? ring.caller.verified : false,
+    leftMs: Math.max(0, ring.until - Date.now()),
+  };
+}
+
+function stopRing(ring: Ring, reason: RingEnd): void {
+  clearTimeout(ring.timer);
+  if (rings.get(ring.id) !== ring) return;
+  rings.delete(ring.id);
+  for (const id of [ring.from, ring.to]) tell(id, 'ring-ended', { ringId: ring.id, reason });
+}
+
+/**
+ * Calls back someone the caller swapped Match handles with. The controller
+ * has already checked they swapped, that neither blocked the other and that
+ * both have handles; `late` says both are Match+ members, who may also call in
+ * the late window. Leaving the line is part of calling: a call from the line
+ * mustn't land while this one rings.
+ */
+export function ring(
+  fromId: string,
+  toId: string,
+  caller: { handle: string; verified: boolean },
+  callee: { handle: string },
+  late: boolean,
+): { ringId: string; away: boolean } {
+  const from = present(fromId);
+  if (from.state === 'calling') throw ApiError.conflict('You are in a call');
+  if (!hoursAt().open && !(late && lateAt().open)) {
+    throw ApiError.conflict(
+      lateAt().open
+        ? 'Match is closed. After hours, you can call back only if you both have Match+.'
+        : 'Match is closed — you can call back while it’s open.',
+    );
+  }
+  const to = people.get(toId);
+  if (to?.state === 'calling') {
+    throw ApiError.conflict(`@${callee.handle} is in a call — try again in a couple of minutes.`);
+  }
+  const theirs = ringTo(toId) ?? ringFrom(toId);
+  if (theirs && theirs.from !== fromId) {
+    throw ApiError.conflict(`@${callee.handle} is on another call — try again in a minute.`);
+  }
+  const mine = ringFrom(fromId);
+  if (mine) stopRing(mine, 'cancelled');
+  const incoming = ringTo(fromId);
+  if (incoming) stopRing(incoming, 'declined');
+  if (from.state === 'waiting') {
+    unqueue(from);
+    announceQueue();
+  }
+
+  const id = `mr_${randomBytes(9).toString('base64url')}`;
+  const until = Date.now() + RING_MS;
+  const entry: Ring = {
+    id,
+    from: fromId,
+    to: toId,
+    caller,
+    callee,
+    until,
+    timer: setTimeout(() => {
+      const current = rings.get(id);
+      if (current) stopRing(current, 'missed');
+    }, RING_MS),
+  };
+  rings.set(id, entry);
+  tell(toId, 'ring', ringView(toId));
+  tell(fromId, 'ring', ringView(fromId));
+  const away = !isOnline(toId);
+  if (away) ringAwayListener?.(toId, caller.handle);
+  return { ringId: id, away };
+}
+
+/** Picks up: the two of them go straight into a call, past the line. */
+export function answer(userId: string, ringId: string): { answered: true } {
+  const entry = rings.get(ringId);
+  if (!entry || entry.to !== userId) throw ApiError.notFound('That call has stopped ringing');
+  const callee = present(userId);
+  const caller = people.get(entry.from);
+  if (!caller || caller.lines.size === 0) {
+    stopRing(entry, 'cancelled');
+    throw ApiError.conflict('They hung up');
+  }
+  if (callee.state === 'calling' || caller.state === 'calling') {
+    stopRing(entry, 'cancelled');
+    throw ApiError.conflict('One of you is already in a call');
+  }
+  if (callee.gender === caller.gender) throw ApiError.conflict('That call can’t connect');
+  stopRing(entry, 'answered');
+  const now = Date.now();
+  for (const person of [caller, callee]) {
+    if (person.state === 'waiting') unqueue(person);
+    person.waitingSince = now;
+  }
+  const [man, woman] = caller.gender === 'male' ? [caller, callee] : [callee, caller];
+  begin(man, woman, true);
+  announceQueue();
+  return { answered: true };
+}
+
+/** Says no to a ring; the caller hears that it was declined. */
+export function decline(userId: string, ringId: string): void {
+  const entry = rings.get(ringId);
+  if (entry?.to === userId) stopRing(entry, 'declined');
+}
+
+/** The caller hangs up before anyone answers. */
+export function hangUpRing(userId: string, ringId: string): void {
+  const entry = rings.get(ringId);
+  if (entry?.from === userId) stopRing(entry, 'cancelled');
 }
 
 /*

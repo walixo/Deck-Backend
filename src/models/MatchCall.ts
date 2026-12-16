@@ -33,6 +33,8 @@ export interface IMatchCall extends Document {
   extensions: number;
   /** The audio went through the TURN relay because a direct route failed. */
   relayed: boolean;
+  /** One of them called the other back by Match handle, rather than the line pairing them. */
+  callback: boolean;
   /** How the call sounded from each side, as each browser reported it at the end. */
   quality: { male: MatchCallQuality | null; female: MatchCallQuality | null };
   /** Who pressed share. Usernames are revealed only when both did. */
@@ -93,6 +95,7 @@ const callSchema = new Schema<IMatchCall>(
     extended: { type: Boolean, default: false },
     extensions: { type: Number, default: 0 },
     relayed: { type: Boolean, default: false },
+    callback: { type: Boolean, default: false },
     quality: {
       male: { type: qualitySchema, default: null },
       female: { type: qualitySchema, default: null },

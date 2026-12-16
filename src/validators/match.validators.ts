@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { MATCH_REPORT_REASONS } from '../models/MatchCall';
 import { MATCH_GIFTS } from '../models/MatchMoney';
 import { MATCH_BILLINGS, MATCH_GENDERS } from '../models/MatchProfile';
+import { handleProblem } from '../services/gameId';
 
 /**
  * A username typed with or without its @, or pasted as a profile link; stored
@@ -29,6 +30,20 @@ const instagramField = handleField(
   /^[A-Za-z0-9._]{1,30}$/,
   'Instagram usernames are up to 30 letters, numbers, dots or underscores',
 );
+
+/**
+ * A Match handle: the same rules as a GameID handle (and `match` itself is
+ * kept back), typed with or without its @, stored lowercase.
+ */
+const matchHandleField = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .transform((value) => value.replace(/^@/, ''))
+  .superRefine((value, ctx) => {
+    const problem = value === 'match' ? 'That handle is not available' : handleProblem(value);
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  });
 
 /** A two-letter ISO country code, or empty to clear it. */
 const countryField = z
@@ -59,6 +74,7 @@ export const createMatchProfileSchema = z
     gender: z.enum(MATCH_GENDERS),
     x: xField.optional(),
     instagram: instagramField.optional(),
+    handle: matchHandleField.optional(),
     country: countryField.optional(),
     age: ageField,
     city: cityField,
@@ -73,6 +89,7 @@ export const updateMatchProfileSchema = z
   .object({
     x: xField.optional(),
     instagram: instagramField.optional(),
+    handle: matchHandleField.optional(),
     /* Accepted so a client may resend its whole form; a different value is refused. */
     gender: z.enum(MATCH_GENDERS).optional(),
     country: countryField.optional(),

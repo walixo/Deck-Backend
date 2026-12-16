@@ -13,10 +13,15 @@ import mongoose, { Schema, type Document, type Model } from 'mongoose';
 export const MATCH_GENDERS = ['male', 'female'] as const;
 export type MatchGender = (typeof MATCH_GENDERS)[number];
 
-/** Where two people carry on after a call. Either may be empty, not both, to share. */
+/**
+ * Where two people carry on after a call: X, Instagram, or their Match handle
+ * — the one that keeps them on Match, for calling back. Any may be empty, not
+ * all, to share.
+ */
 export interface MatchHandles {
   x: string;
   instagram: string;
+  handle: string;
 }
 
 /** How someone pays for time past the free minutes: by the second, or by the whole minute. */
@@ -39,6 +44,15 @@ export interface IMatchProfile extends Document {
   /** Usernames without the @. Empty until added; at least one is needed to share. */
   x: string;
   instagram: string;
+  /**
+   * Their Match handle, lowercase, without the @: unique on Match and nowhere
+   * else, so it says nothing about their Deck account or their GameID. Only
+   * people they swapped with ever see it, and only those people can call them
+   * back with it. Null until they choose one.
+   */
+  handle: string | null;
+  /** When the handle last changed from one to another; the first choice doesn't count. */
+  handleChangedAt: Date | null;
   /** When they confirmed they are 18 or older. */
   adultAt: Date;
   /** People this person blocked, by user id. Matching skips them both ways. */
@@ -93,6 +107,8 @@ const profileSchema = new Schema<IMatchProfile>(
     gender: { type: String, enum: MATCH_GENDERS, required: true },
     x: { type: String, default: '', trim: true, maxlength: 15 },
     instagram: { type: String, default: '', trim: true, maxlength: 30 },
+    handle: { type: String, default: null, lowercase: true, trim: true, maxlength: 24 },
+    handleChangedAt: { type: Date, default: null },
     adultAt: { type: Date, required: true },
     blocked: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
     bannedUntil: { type: Date, default: null },
@@ -133,6 +149,12 @@ const profileSchema = new Schema<IMatchProfile>(
 profileSchema.index(
   { inviteCode: 1 },
   { unique: true, partialFilterExpression: { inviteCode: { $type: 'string' } } },
+);
+
+/* Most profiles have no handle yet: unique only among those that do. */
+profileSchema.index(
+  { handle: 1 },
+  { unique: true, partialFilterExpression: { handle: { $type: 'string' } } },
 );
 
 export const MatchProfile: Model<IMatchProfile> =
