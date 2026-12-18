@@ -245,6 +245,43 @@ tests the environment's copy, and that is the one that will be serving people.
 A credentials-only check would pass in several situations where uploading still
 fails, which would make it worse than no check.
 
+### Deck TV's video goes to Cloudflare Stream
+
+Deck TV (`tv.onedeck.africa`) plays episodes from Cloudflare Stream. Staff
+upload them from **Staff → Deck TV**; the file goes straight from their
+browser to Cloudflare over tus, so nothing passes through this server or
+Render's request limits. This server only mints the upload URL, reads back
+each video's state, and deletes videos staff remove.
+
+| Variable | |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Dashboard → any zone's overview, or the URL |
+| `CLOUDFLARE_STREAM_API_TOKEN` | My Profile → API Tokens → custom token with **Account → Stream → Edit** |
+| `CLOUDFLARE_STREAM_WEBHOOK_SECRET` | Returned when the webhook is registered, below |
+
+Without the first two, Deck TV still runs, but episodes can only be added as a
+link to a video hosted elsewhere.
+
+**Register the webhook once**, so finished encodes are reported straight away.
+Cloudflare answers with the secret; put it in `CLOUDFLARE_STREAM_WEBHOOK_SECRET`:
+
+```bash
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/stream/webhook" \
+  -H "Authorization: Bearer $CLOUDFLARE_STREAM_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"notificationUrl":"https://<API host>/api/tv/stream/webhook"}'
+```
+
+Point it at the API host, not the Vercel domain, for the same reason as the
+Bachs webhook: the signature covers the exact bytes. The webhook is a speed-up,
+not a requirement — a background job asks Stream about unfinished uploads every
+two minutes, so episodes still go ready without it.
+
+**The subdomain.** Add `tv.onedeck.africa` to the Vercel project as a domain,
+like `vault.` and `game.` — the same build serves it and picks Deck TV by
+hostname — and add `https://tv.onedeck.africa` to `CLIENT_ORIGIN` if the
+frontend calls the API cross-origin.
+
 ## 3. Database
 
 MongoDB Atlas. Allow the API host's egress addresses, or the whole internet if
@@ -513,6 +550,7 @@ what `unfurl.ts` already does. Roughly an hour's work. Not done yet.
 - [ ] `VITE_API_BASE_URL` set in Vercel **before** the build, not after
 - [ ] All three `CLOUDINARY_*` variables set (no Persistent Disk needed)
 - [ ] `npm run check:cloudinary:prod` passes **on Render**, not just locally
+- [ ] For Deck TV: both `CLOUDFLARE_*` Stream variables set, the Stream webhook registered and its secret set, `tv.onedeck.africa` added in Vercel
 - [ ] `TRUST_PROXY` set if and only if there is a proxy
 - [ ] Bachs live key set, Connect enabled, webhook (source: all) pointed at the API host
 - [ ] `create-admin:prod` and `seed-categories:prod` run; `seed` not run

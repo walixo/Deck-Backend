@@ -277,6 +277,20 @@ export const env = {
     apiUrl: process.env.RELOADLY_API_URL ?? '',
   },
 
+  /*
+   * Deck TV's video, on Cloudflare Stream. From the Cloudflare dashboard: the
+   * account ID, and an API token with the "Stream: Edit" permission. The
+   * webhook secret is what Cloudflare returns when the webhook URL is
+   * registered (see DEPLOY.md). Without the account and token, Deck TV still
+   * runs, but episodes can only be added by URL — no uploads.
+   */
+  cloudflareStream: {
+    accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? '',
+    apiToken: process.env.CLOUDFLARE_STREAM_API_TOKEN ?? '',
+    webhookSecret: process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET ?? '',
+    apiUrl: process.env.CLOUDFLARE_API_URL ?? 'https://api.cloudflare.com/client/v4',
+  },
+
   cloudflareTurn: {
     keyId: process.env.CLOUDFLARE_TURN_KEY_ID ?? '',
     apiToken: process.env.CLOUDFLARE_TURN_API_TOKEN ?? '',

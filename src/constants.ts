@@ -365,6 +365,11 @@ export const AUDIT_ACTIONS = [
   'import.rejected',
   'listing.resolved',
   'listing.dismissed',
+  'tv.show.saved',
+  'tv.show.deleted',
+  'tv.episode.added',
+  'tv.episode.deleted',
+  'tv.schedule.changed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -388,6 +393,7 @@ export const AUDIT_TARGETS = [
   'listing_request',
   'site',
   'match_brand_card',
+  'tv',
 ] as const;
 export type AuditTarget = (typeof AUDIT_TARGETS)[number];
 
