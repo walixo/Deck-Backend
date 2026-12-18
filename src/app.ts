@@ -4,6 +4,7 @@ import morgan from 'morgan';
 import { env } from './config/env';
 import { UPLOAD_DIR, UPLOAD_ROUTE } from './config/uploads';
 import { bachsWebhook } from './controllers/payment.controller';
+import { streamWebhook } from './controllers/tv.controller';
 import { errorHandler, notFoundHandler } from './middleware/error';
 import { serveSample } from './middleware/samples';
 import { hasFrontendBuild, mountFrontend } from './middleware/unfurl';
@@ -104,6 +105,13 @@ export function createApp(): Application {
     '/api/payments/bachs/webhook',
     express.raw({ type: '*/*', limit: '1mb' }),
     asyncHandler(bachsWebhook),
+  );
+
+  /* Cloudflare Stream signs the raw body too — same reason, same placement. */
+  app.post(
+    '/api/tv/stream/webhook',
+    express.raw({ type: '*/*', limit: '1mb' }),
+    asyncHandler(streamWebhook),
   );
 
   app.use(express.json({ limit: '1mb' }));

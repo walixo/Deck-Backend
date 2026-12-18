@@ -32,6 +32,7 @@ import userRoutes from './user.routes';
 import founderRoutes from './founder.routes';
 import vaultApiRoutes from './vaultApi.routes';
 import vaultRoutes from './vault.routes';
+import tvRoutes from './tv.routes';
 
 const router = Router();
 
@@ -71,6 +72,8 @@ router.use('/agents', agentRoutes);
 router.use('/vault/v1', vaultApiRoutes);
 router.use('/vault', vaultRoutes);
 router.use('/games', gameRoutes);
+/* Deck TV: what is on, the guide, and the staff controls. */
+router.use('/tv', tvRoutes);
 router.use('/custom', customRoutes);
 router.use('/leaderboard', leaderboardRoutes);
 router.use('/notifications', notificationRoutes);

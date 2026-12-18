@@ -2,6 +2,7 @@ import { bachsConfigured } from './bachs';
 import { retryGameWebhooks } from './gameWebhooks';
 import { sweepExpiredCheckouts } from './paymentsSweep';
 import { runTransfers } from './payouts';
+import { tvJobs } from './tv';
 
 /**
  * Background jobs, in the API process itself.
@@ -39,6 +40,9 @@ const JOBS: Job[] = [
   /* Developers' webhooks. Runs without payments too: test purchases send
      real webhooks, and a developer integrating locally needs the retries. */
   { name: 'game-webhooks', everyMs: 2 * 60 * 1000, run: retryGameWebhooks },
+  /* Deck TV: turns the weekly grid into airings, picks each one's episode a
+     day ahead, and polls Stream for uploads the webhook has not reported. */
+  { name: 'tv', everyMs: 2 * 60 * 1000, run: tvJobs },
 ];
 
 const timers: NodeJS.Timeout[] = [];
