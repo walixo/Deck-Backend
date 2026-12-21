@@ -9,6 +9,7 @@ import { hoursAt, matchDay } from '../services/matchHours';
 import { inviterFor, inviteSummary } from '../services/matchInvites';
 import { recapFor, streakView } from '../services/matchStreaks';
 import { tonight } from '../services/matchNights';
+import { checkUnsubscribe } from '../services/matchMail';
 import { pushPublicKey } from '../services/matchPing';
 import { HANDLE_COOLDOWN_MS } from '../services/gameId';
 import { iceServersFor } from '../services/matchRelay';
@@ -104,6 +105,11 @@ function toProfileResponse(profile: IMatchProfile, pings = false) {
     city: profile.city ?? '',
     bio: profile.bio ?? '',
     streak: streakView(profile),
+    emailAlerts: {
+      dates: profile.emailAlerts?.dates !== false,
+      calls: profile.emailAlerts?.calls !== false,
+      nightly: profile.emailAlerts?.nightly !== false,
+    },
   };
 }
 
@@ -224,6 +230,11 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   }
   if (input.city !== undefined) profile.city = input.city;
   if (input.bio !== undefined) profile.bio = input.bio;
+  if (input.emailAlerts) {
+    for (const [alert, on] of Object.entries(input.emailAlerts)) {
+      if (typeof on === 'boolean') profile.set(`emailAlerts.${alert}`, on);
+    }
+  }
   await saveProfile(profile);
   hub.update(presence(profile));
   res.json({ success: true, data: toProfileResponse(profile) });
@@ -232,7 +243,42 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
 /** The live line: counts, the queue, matches, call set-up, the clock. */
 export async function stream(req: Request, res: Response): Promise<void> {
   const profile = await ready(req);
+  /* Seen tonight, for the "Match opens tonight" email. Written at most hourly. */
+  if (!profile.seenAt || Date.now() - profile.seenAt.getTime() > 60 * 60 * 1000) {
+    void MatchProfile.updateOne({ _id: profile._id }, { seenAt: new Date() }).catch(
+      () => undefined,
+    );
+  }
   hub.attach(presence(profile), res);
+}
+
+/**
+ * The link at the bottom of every Match email: turns that one alert off, no
+ * sign-in needed. GET from the link; POST from mail apps' own unsubscribe
+ * button (RFC 8058). Answers with a small page either way.
+ */
+export async function emailOff(req: Request, res: Response): Promise<void> {
+  const user = String(req.query.u ?? '');
+  const alert = checkUnsubscribe(user, String(req.query.a ?? ''), String(req.query.k ?? ''));
+  const page = (title: string, line: string) =>
+    res
+      .status(alert ? 200 : 400)
+      .type('html')
+      .send(
+        `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0f0c10;color:#f4f2ee;font-family:-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:24px"><div><p style="font:13px Menlo,monospace;letter-spacing:3px;text-transform:uppercase;color:#ff8fab">match</p><h1 style="font-size:24px;font-weight:600">${title}</h1><p style="color:#bdb6bf;max-width:340px">${line}</p><p><a href="/" style="color:#ff8fab">Open Match</a></p></div></body>`,
+      );
+  if (!alert || !/^[a-f0-9]{24}$/.test(user)) {
+    page(
+      'That link didn’t work',
+      'Turn email alerts off in Match instead: open You, then Email alerts.',
+    );
+    return;
+  }
+  await MatchProfile.updateOne({ user }, { [`emailAlerts.${alert}`]: false });
+  page(
+    'Done — no more of those',
+    'You can turn it back on any time in Match: open You, then Email alerts.',
+  );
 }
 
 export async function joinQueue(req: Request, res: Response): Promise<void> {

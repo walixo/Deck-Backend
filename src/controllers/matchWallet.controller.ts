@@ -287,3 +287,109 @@ export async function submitVerification(req: Request, res: Response): Promise<v
   await draft.save();
   res.json({ success: true, data: { status: 'pending', creditMinor } });
 }
+
+/* ------------------------------------------------------------ spending --- */
+
+/** What each kind of spend is shown as. Refunds come back off calls, where they start. */
+const SPEND_GROUPS = {
+  minute: 'calls',
+  gift: 'gifts',
+  plus: 'plus',
+  entry: 'nights',
+  badge: 'nights',
+} as const;
+type SpendGroup = (typeof SPEND_GROUPS)[keyof typeof SPEND_GROUPS];
+const SPEND_ORDER: SpendGroup[] = ['calls', 'gifts', 'plus', 'nights'];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/* A spend at 12:30am belongs to the night before: Match+ talks until midnight
+   and later, so nights are counted from 6am to 6am, Lagos time. */
+const nightOf = (at: number) => matchDay(at - 6 * 60 * 60 * 1000);
+
+/** The days of a period, oldest first, and where it starts. */
+function periodDays(period: 'month' | 'last' | 'week', now = Date.now()) {
+  const today = nightOf(now);
+  const [year, month] = today.split('-').map(Number);
+  let first: string;
+  let count: number;
+  if (period === 'week') {
+    first = nightOf(now - 6 * DAY_MS);
+    count = 7;
+  } else {
+    const y = period === 'last' ? (month === 1 ? year - 1 : year) : year;
+    const m = period === 'last' ? (month === 1 ? 12 : month - 1) : month;
+    first = `${y}-${String(m).padStart(2, '0')}-01`;
+    count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  }
+  const start = Date.parse(`${first}T06:00:00Z`) - env.matchUtcOffset * 60 * 60 * 1000;
+  const days = Array.from({ length: count }, (_, index) =>
+    new Date(Date.parse(`${first}T12:00:00Z`) + index * DAY_MS).toISOString().slice(0, 10),
+  );
+  return { days, start, end: start + count * DAY_MS, today };
+}
+
+/**
+ * Where their credit went over a period: the total, split by what it bought,
+ * a bar per night, and the calls and matches it came with. For the Wallet's
+ * "Where your credit went" card.
+ */
+export async function getSpending(req: Request, res: Response): Promise<void> {
+  const profile = await profileOf(req);
+  const raw = String(req.query.period ?? 'month');
+  const period = raw === 'last' || raw === 'week' ? raw : 'month';
+  const { days, start, end, today } = periodDays(period);
+  const range = { $gte: new Date(start), $lt: new Date(end) };
+  const me = profile.user;
+
+  const [rows, calls, matches] = await Promise.all([
+    MatchLedger.find({
+      user: me,
+      createdAt: range,
+      kind: { $in: [...Object.keys(SPEND_GROUPS), 'refund'] },
+    })
+      .select('kind amountMinor createdAt')
+      .lean(),
+    MatchCall.countDocuments({ $or: [{ male: me }, { female: me }], startedAt: range }),
+    MatchCall.countDocuments({ $or: [{ male: me }, { female: me }], revealedAt: range }),
+  ]);
+
+  const groups: Record<SpendGroup, number> = { calls: 0, gifts: 0, plus: 0, nights: 0 };
+  const perNight = new Map<string, number>(days.map((day) => [day, 0]));
+  for (const row of rows) {
+    const group: SpendGroup =
+      row.kind === 'refund' ? 'calls' : SPEND_GROUPS[row.kind as keyof typeof SPEND_GROUPS];
+    const minor = -row.amountMinor;
+    groups[group] += minor;
+    const night = nightOf(row.createdAt.getTime());
+    if (perNight.has(night)) perNight.set(night, perNight.get(night)! + minor);
+  }
+  for (const group of SPEND_ORDER) groups[group] = Math.max(0, groups[group]);
+  const spentMinor = SPEND_ORDER.reduce((sum, group) => sum + groups[group], 0);
+  const nights = days.map((day) => ({
+    day,
+    minor: Math.max(0, perNight.get(day) ?? 0),
+    /* Days still to come this month show as empty slots, as in the design. */
+    future: day > today,
+  }));
+  const active = nights.filter((night) => night.minor > 0).length;
+
+  res.json({
+    success: true,
+    data: {
+      period,
+      spentMinor,
+      creditMinor: profile.creditMinor,
+      groups: SPEND_ORDER.map((group) => ({ group, minor: groups[group] })),
+      nights,
+      /* Whole naira: an average to the kobo reads as false precision. */
+      avgMinor: active ? Math.round(spentMinor / active / 100) * 100 : 0,
+      calls,
+      matches,
+      streak: profile.streak?.count ?? 0,
+      plusDaysLeft:
+        isPlus(profile) && profile.plusUntil
+          ? Math.max(0, Math.ceil((profile.plusUntil.getTime() - Date.now()) / DAY_MS))
+          : null,
+    },
+  });
+}

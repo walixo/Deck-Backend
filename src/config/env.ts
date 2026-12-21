@@ -248,6 +248,17 @@ export const env = {
    * `npx web-push generate-vapid-keys`; the private key is a secret. Without
    * both keys the ping option simply does not appear.
    */
+  /**
+   * Brevo, for Match's email alerts (dates, missed call backs, "Match opens
+   * tonight"). The API key is a secret, from Brevo → SMTP & API → API keys.
+   * The sender's domain must be verified in Brevo. Without a key, emails are
+   * logged and not sent.
+   */
+  brevo: {
+    apiKey: process.env.BREVO_API_KEY ?? '',
+    from: process.env.MAIL_FROM ?? 'hello@onedeck.africa',
+    fromName: process.env.MAIL_FROM_NAME ?? 'Match',
+  },
   vapid: {
     publicKey: process.env.VAPID_PUBLIC_KEY ?? '',
     privateKey: process.env.VAPID_PRIVATE_KEY ?? '',

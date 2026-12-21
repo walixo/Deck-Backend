@@ -43,6 +43,7 @@ import {
   share,
   stopPaying,
   signal,
+  emailOff,
   stream,
   subscribePush,
   unsubscribePush,
@@ -51,6 +52,7 @@ import {
 import {
   buyPlus,
   createTopup,
+  getSpending,
   getWallet,
   joinNight,
   sendGift,
@@ -131,6 +133,9 @@ router.post(
 router.post('/dates/:dateId/accept', queueLimiter, auth, asyncHandler(acceptDate));
 router.post('/dates/:dateId/cancel', queueLimiter, auth, asyncHandler(cancelDate));
 router.get('/stream', auth, asyncHandler(stream));
+/* The unsubscribe link in Match emails: signed, so no sign-in. POST is mail apps' one-click button. */
+router.get('/email/off', queueLimiter, asyncHandler(emailOff));
+router.post('/email/off', queueLimiter, asyncHandler(emailOff));
 router.post('/queue', queueLimiter, auth, asyncHandler(joinQueue));
 router.delete('/queue', auth, leaveQueue);
 router.post('/calls/:callId/signal', signalLimiter, auth, validate(matchSignalSchema), signal);
@@ -181,6 +186,8 @@ router.post(
 
 /* The wallet. */
 router.get('/wallet', auth, asyncHandler(getWallet));
+/* Where their credit went: this month, last month or the past 7 days. */
+router.get('/wallet/spending', auth, asyncHandler(getSpending));
 router.post(
   '/wallet/topups',
   auth,

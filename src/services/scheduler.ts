@@ -1,4 +1,5 @@
 import { bachsConfigured } from './bachs';
+import { sendNightlyEmails } from './matchMail';
 import { retryGameWebhooks } from './gameWebhooks';
 import { sweepExpiredCheckouts } from './paymentsSweep';
 import { runTransfers } from './payouts';
@@ -43,6 +44,8 @@ const JOBS: Job[] = [
   /* Deck TV: turns the weekly grid into airings, picks each one's episode a
      day ahead, and polls Stream for uploads the webhook has not reported. */
   { name: 'tv', everyMs: 2 * 60 * 1000, run: tvJobs },
+  /* "Match opens tonight" emails; does nothing outside the 45 minutes before opening. */
+  { name: 'match-nightly-mail', everyMs: 5 * 60 * 1000, run: sendNightlyEmails },
 ];
 
 const timers: NodeJS.Timeout[] = [];

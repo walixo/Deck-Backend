@@ -37,6 +37,10 @@ export const MATCH_POTS = ['bonus', 'gift', 'paid'] as const;
 export type MatchPot = (typeof MATCH_POTS)[number];
 export type MatchPots = Record<MatchPot, number>;
 
+export const MATCH_EMAIL_ALERTS = ['dates', 'calls', 'nightly'] as const;
+export type MatchEmailAlert = (typeof MATCH_EMAIL_ALERTS)[number];
+export type MatchEmailAlerts = Record<MatchEmailAlert, boolean>;
+
 export interface IMatchProfile extends Document {
   _id: mongoose.Types.ObjectId;
   user: mongoose.Types.ObjectId;
@@ -97,6 +101,12 @@ export interface IMatchProfile extends Document {
    * Lagos date of the last such evening; `best` is the longest run ever.
    */
   streak: { count: number; best: number; lastDay: string };
+  /** Which email alerts they get. All on until they turn one off. */
+  emailAlerts: MatchEmailAlerts;
+  /** Last time they opened Match, to the hour: the nightly email goes only to people seen lately. */
+  seenAt: Date | null;
+  /** When the last "Match opens tonight" email went, so it goes once a night. */
+  nightlyEmailAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -142,6 +152,13 @@ const profileSchema = new Schema<IMatchProfile>(
       best: { type: Number, default: 0 },
       lastDay: { type: String, default: '' },
     },
+    emailAlerts: {
+      dates: { type: Boolean, default: true },
+      calls: { type: Boolean, default: true },
+      nightly: { type: Boolean, default: true },
+    },
+    seenAt: { type: Date, default: null },
+    nightlyEmailAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

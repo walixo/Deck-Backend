@@ -3,6 +3,7 @@ import type mongoose from 'mongoose';
 import { MatchDate, type IMatchDate, type MatchDateKind } from '../models/MatchDate';
 import { MatchProfile } from '../models/MatchProfile';
 import * as hub from '../services/matchHub';
+import { emailAlert } from '../services/matchMail';
 import { pushTo } from '../services/matchPing';
 import { ApiError } from '../utils/ApiError';
 import type { MatchDatePlanInput } from '../validators/match.validators';
@@ -47,6 +48,19 @@ const lagosTime = () =>
     hour12: false,
   }).format(Date.now());
 
+/** "Sat 21 Dec at 4pm", Lagos time. */
+function whenOf(day: string, time: string): string {
+  const date = new Date(`${day}T12:00:00+01:00`);
+  const named = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Lagos',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(date);
+  const [hour, minute] = time.split(':').map(Number);
+  return `${named} at ${hour % 12 || 12}${minute ? `:${String(minute).padStart(2, '0')}` : ''}${hour < 12 ? 'am' : 'pm'}`;
+}
+
 const otherOf = (date: IMatchDate, me: mongoose.Types.ObjectId) =>
   date.male.equals(me) ? date.female : date.male;
 
@@ -83,11 +97,17 @@ async function mine(req: Request): Promise<IMatchDate> {
   return date;
 }
 
-/** Tells the other person, on Match if they're on it and by push if they're not. */
+/** Tells the other person: on Match if they're on it, by push and email if they're not. */
 function nudge(userId: string, dateId: string, title: string, body: string): void {
   hub.notify(userId, 'date', { dateId, title, body });
-  if (!hub.isOnline(userId))
-    void pushTo(userId, JSON.stringify({ title, body, url: '/' }), 60 * 60);
+  if (hub.isOnline(userId)) return;
+  void pushTo(userId, JSON.stringify({ title, body, url: '/' }), 60 * 60);
+  void emailAlert(userId, 'dates', dateId, {
+    subject: title,
+    heading: title,
+    body,
+    cta: 'Open Match',
+  }).catch(() => undefined);
 }
 
 /**
@@ -160,7 +180,7 @@ export async function proposeDate(req: Request, res: Response): Promise<void> {
     String(otherOf(date, me)),
     String(date._id),
     handle ? `@${handle} suggested a date` : 'You have a date to look at',
-    `${KIND_NAMES[input.kind]}${input.place ? ` at ${input.place}` : ''} — open Match to accept or suggest another.`,
+    `${KIND_NAMES[input.kind]}${input.place ? ` at ${input.place}` : ''}, ${whenOf(input.day, input.time)} — open Match to accept or suggest another.`,
   );
   res.json({ success: true, data: await view(date, me) });
 }

@@ -9,6 +9,7 @@ import { startStreaks } from './services/matchStreaks';
 import { startBrandRetries } from './services/brandCards';
 import { startNights } from './services/matchNights';
 import { migratePots } from './services/matchWallet';
+import { startMatchMail } from './services/matchMail';
 import { startMatchPings } from './services/matchPing';
 import { startScheduler, stopScheduler } from './services/scheduler';
 
@@ -38,6 +39,7 @@ async function bootstrap(): Promise<void> {
      the app never start sweeping orders or sending transfers by accident. */
   startScheduler();
   startMatchPings();
+  startMatchMail();
   startNights();
   startBrandRetries();
   /* Balances from before credit had pots were all paid for. */

@@ -98,6 +98,15 @@ export const updateMatchProfileSchema = z
     city: cityField.optional(),
     bio: bioField.optional(),
     billing: z.enum(MATCH_BILLINGS).optional(),
+    /* Any of the three; the ones left out keep their setting. */
+    emailAlerts: z
+      .object({
+        dates: z.boolean().optional(),
+        calls: z.boolean().optional(),
+        nightly: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

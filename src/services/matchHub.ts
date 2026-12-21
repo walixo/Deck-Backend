@@ -998,6 +998,13 @@ export function onRingAway(listener: (userId: string, callerHandle: string) => v
   ringAwayListener = listener;
 }
 
+/* A call back that rang out, or that the caller gave up on, before it was
+   answered: a listener (the mailer) may email the person it was for. */
+let ringMissedListener: ((userId: string, callerHandle: string) => void) | null = null;
+export function onRingMissed(listener: (userId: string, callerHandle: string) => void): void {
+  ringMissedListener = listener;
+}
+
 export type RingEnd = 'answered' | 'declined' | 'cancelled' | 'missed';
 
 /** A ring as one of its two people sees it. */
@@ -1019,6 +1026,8 @@ function stopRing(ring: Ring, reason: RingEnd): void {
   if (rings.get(ring.id) !== ring) return;
   rings.delete(ring.id);
   for (const id of [ring.from, ring.to]) tell(id, 'ring-ended', { ringId: ring.id, reason });
+  if (reason === 'missed' || reason === 'cancelled')
+    ringMissedListener?.(ring.to, ring.caller.handle);
 }
 
 /**
