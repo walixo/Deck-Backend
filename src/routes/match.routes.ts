@@ -9,6 +9,13 @@ import {
   redeemGiftCard,
   verifyGiftCard,
 } from '../controllers/matchGiftCards.controller';
+import {
+  acceptDate,
+  cancelDate,
+  listDates,
+  proposeDate,
+  wantDate,
+} from '../controllers/matchDates.controller';
 import { Router } from 'express';
 import {
   again,
@@ -57,6 +64,7 @@ import { validate } from '../middleware/validate';
 import { asyncHandler } from '../utils/asyncHandler';
 import {
   createMatchProfileSchema,
+  matchDatePlanSchema,
   matchBrandBuySchema,
   matchGiftCardSchema,
   matchGiftSchema,
@@ -110,6 +118,18 @@ router.post('/matches/:callId/ring', queueLimiter, auth, asyncHandler(ring));
 router.post('/rings/:ringId/answer', auth, answerRing);
 router.post('/rings/:ringId/decline', auth, declineRing);
 router.delete('/rings/:ringId', auth, hangUpRing);
+/* "Go on a date": both tap after a call, then plan it together. */
+router.post('/calls/:callId/date', queueLimiter, auth, asyncHandler(wantDate));
+router.get('/dates', auth, asyncHandler(listDates));
+router.post(
+  '/dates/:dateId/plan',
+  queueLimiter,
+  auth,
+  validate(matchDatePlanSchema),
+  asyncHandler(proposeDate),
+);
+router.post('/dates/:dateId/accept', queueLimiter, auth, asyncHandler(acceptDate));
+router.post('/dates/:dateId/cancel', queueLimiter, auth, asyncHandler(cancelDate));
 router.get('/stream', auth, asyncHandler(stream));
 router.post('/queue', queueLimiter, auth, asyncHandler(joinQueue));
 router.delete('/queue', auth, leaveQueue);

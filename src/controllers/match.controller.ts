@@ -3,6 +3,7 @@ import { MatchCall, MatchReport } from '../models/MatchCall';
 import { MatchProfile, MatchPush, type IMatchProfile } from '../models/MatchProfile';
 import { MatchEntry, MatchGift } from '../models/MatchMoney';
 import { describeDevice } from '../services/device';
+import { cancelDatesBetween } from './matchDates.controller';
 import * as hub from '../services/matchHub';
 import { hoursAt, matchDay } from '../services/matchHours';
 import { inviterFor, inviteSummary } from '../services/matchInvites';
@@ -396,6 +397,8 @@ export async function report(req: Request, res: Response): Promise<void> {
     { new: true },
   );
   if (mine) hub.update(presence(mine));
+  /* No date survives a report. */
+  await cancelDatesBetween(me, String(other), me);
   try {
     hub.leave(me, callId, 'reported');
   } catch {

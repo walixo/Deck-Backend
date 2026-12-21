@@ -65,7 +65,11 @@ export async function pingFor(arrived: MatchGender): Promise<void> {
 }
 
 /** Sends one notification to every device someone turned pings on for. True if any took it. */
-async function pushTo(userId: string, payload: string, ttlSeconds: number): Promise<boolean> {
+export async function pushTo(
+  userId: string,
+  payload: string,
+  ttlSeconds: number,
+): Promise<boolean> {
   const devices = await MatchPush.find({ user: userId });
   let delivered = false;
   for (const device of devices) {
