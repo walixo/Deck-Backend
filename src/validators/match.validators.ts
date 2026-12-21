@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MATCH_REPORT_REASONS } from '../models/MatchCall';
+import { MATCH_DATE_KINDS } from '../models/MatchDate';
 import { MATCH_GIFTS } from '../models/MatchMoney';
 import { MATCH_BILLINGS, MATCH_GENDERS } from '../models/MatchProfile';
 import { handleProblem } from '../services/gameId';
@@ -153,6 +154,25 @@ export const matchTopupSchema = z.object({ amountMinor: z.number().int().positiv
 
 export const matchGiftSchema = z.object({ gift: z.enum(MATCH_GIFTS) }).strict();
 
+/**
+ * A date plan. The day and time are Lagos time; the controller checks the day
+ * is today or within the next two weeks. Times are on the half hour, from
+ * 8am to 9pm, so a first date is somewhere public at a sociable hour.
+ */
+export const matchDatePlanSchema = z
+  .object({
+    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a day'),
+    time: z.string().regex(/^(0[89]|1\d|2[01]):(00|30)$/, 'Choose a time between 8am and 9pm'),
+    kind: z.enum(MATCH_DATE_KINDS),
+    place: z
+      .string()
+      .transform((value) => value.replace(/\s+/g, ' ').trim())
+      .pipe(z.string().max(80, 'Keep the place to 80 characters'))
+      .optional()
+      .default(''),
+  })
+  .strict();
+
 const giftCardProducts = ['credit-1000', 'credit-2000', 'credit-5000', 'plus-30'] as const;
 const shortText = (max: number) => z.string().trim().max(max).optional().default('');
 
@@ -262,3 +282,5 @@ export type MatchGiftCardIssueInput = z.infer<typeof matchGiftCardIssueSchema>;
 export type MatchVerificationInput = z.infer<typeof matchVerificationSchema>;
 export type MatchNightInput = z.infer<typeof matchNightSchema>;
 export type MatchVerificationDecisionInput = z.infer<typeof matchVerificationDecisionSchema>;
+
+export type MatchDatePlanInput = z.infer<typeof matchDatePlanSchema>;

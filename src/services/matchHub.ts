@@ -89,6 +89,8 @@ interface Call {
   reunion: boolean;
   /** One called the other back by Match handle. */
   callback: boolean;
+  /** Who tapped "Go on a date". Only a pair who both did is told, and a date is made. */
+  dates: Set<string>;
   timer: NodeJS.Timeout | null;
 }
 
@@ -540,6 +542,7 @@ function begin(man: Person, woman: Person, callback = false): void {
     again: new Set(),
     reunion: againPairs.has(pairKey(man.userId, woman.userId)),
     callback,
+    dates: new Set(),
     timer: null,
   };
   calls.set(call.id, call);
@@ -688,6 +691,29 @@ export function wantAgain(userId: string, callId: string): { mutual: boolean } {
     }
   }
   return { mutual };
+}
+
+/**
+ * "Go on a date": open after a call that ran its full time, for as long as
+ * the share window. Nobody is told unless both tapped; `fresh` is true for
+ * the tap that made it mutual, so the caller makes the date exactly once.
+ */
+export function wantDate(
+  userId: string,
+  callId: string,
+): { mutual: boolean; fresh: boolean; male: string; female: string } {
+  const call = inCall(userId, callId);
+  if (call.endReason !== 'time')
+    throw ApiError.conflict('You can ask once your two minutes are up');
+  if (Date.now() > call.shareUntil) throw ApiError.conflict('The time to ask has passed');
+  const other = partnerOf(call, userId);
+  if (people.get(userId)?.blocked.has(other) || people.get(other)?.blocked.has(userId)) {
+    throw ApiError.conflict('This call was reported');
+  }
+  const before = call.dates.size;
+  call.dates.add(userId);
+  const mutual = call.dates.size === 2;
+  return { mutual, fresh: mutual && before === 1, male: call.male, female: call.female };
 }
 
 function end(call: Call, reason: MatchEndReason, by?: string): void {
