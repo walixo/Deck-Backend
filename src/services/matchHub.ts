@@ -14,6 +14,7 @@ import { ApiError } from '../utils/ApiError';
 import { hoursAt, lateAt, matchDay } from './matchHours';
 import { tonight } from './matchNights';
 import { pickPrompt } from './matchPrompts';
+import { zoneOf } from './matchZones';
 import { isPlus, MATCH_PRICES, NotEnoughCredit, refund, spend } from './matchWallet';
 import { pushPublicKey } from './vapid';
 
@@ -25,6 +26,7 @@ import { pushPublicKey } from './vapid';
  * ordinary POST. Men wait in one line and women in the other. Whenever someone
  * joins a line, the hub pairs the longest-waiting man with the longest-waiting
  * woman who can hear each other — not blocked either way, not just matched.
+ * People who share a zone go together first, and someone may ask for one zone.
  *
  * The voices never pass through here. The hub introduces the two browsers by
  * relaying their WebRTC offer, answer and network candidates, then keeps the
@@ -53,6 +55,13 @@ interface Person {
   verified: boolean;
   /** The country they chose, or empty. Matching prefers the same one. */
   country: string;
+  /** The zones they are in. Matching prefers someone who shares one. */
+  zones: Set<string>;
+  /** The zone they asked to be matched in, while they wait; null for anyone. */
+  zone: string | null;
+  /** Until then only that zone will do; after it, anyone. */
+  zoneUntil: number;
+  zoneTimer: NodeJS.Timeout | null;
   blocked: Set<string>;
   lines: Set<Response>;
   state: MatchState;
@@ -89,6 +98,8 @@ interface Call {
   reunion: boolean;
   /** One called the other back by Match handle. */
   callback: boolean;
+  /** The zone they share, whose questions they get. */
+  zone: string | null;
   /** Who tapped "Go on a date". Only a pair who both did is told, and a date is made. */
   dates: Set<string>;
   timer: NodeJS.Timeout | null;
@@ -120,6 +131,8 @@ const SHARE_MS = env.matchShareSeconds * 1000;
 const CONNECT_MS = 25_000;
 /** A stream that drops may come back this quickly, as phones switch networks. */
 const GRACE_MS = 10_000;
+/** Asking for a zone waits this long for someone in it before taking anyone. */
+const ZONE_FIRST_MS = env.matchZoneSeconds * 1000;
 /** The same two people are not matched again within this long. */
 const REMATCH_MS = 10 * 60 * 1000;
 /** Two people can talk this many times in all; after that they are not matched again. */
@@ -279,10 +292,22 @@ function announceQueue(): void {
   for (const gender of ['male', 'female'] as const) {
     const other = gender === 'male' ? 'female' : 'male';
     queues[gender].forEach((userId, index) =>
-      tell(userId, 'queue', { position: index + 1, otherWaiting: queues[other].length > 0 }),
+      tell(userId, 'queue', {
+        position: index + 1,
+        otherWaiting: queues[other].length > 0,
+        ...zoneWait(people.get(userId)),
+      }),
     );
   }
 }
+
+/** The zone someone is waiting for, and whether anyone will do by now. */
+const zoneWait = (person?: Person) => ({
+  zone: zoneName(person?.zone),
+  widened: Boolean(person?.zone && !holding(person)),
+});
+
+const zoneName = (slug: string | null | undefined) => (slug && zoneOf(slug)?.name) || null;
 
 /** What a person's screen should show right now — sent on every (re)connect. */
 function snapshot(person: Person) {
@@ -302,6 +327,7 @@ function snapshot(person: Person) {
             them: { verified: Boolean(people.get(partnerOf(call, person.userId))?.verified) },
             prompt: call.prompt,
             reunion: call.reunion,
+            zone: zoneName(call.zone),
           }
         : null,
     ring: ringView(person.userId),
@@ -317,6 +343,7 @@ export interface Presence {
   plus: boolean;
   verified: boolean;
   country: string;
+  zones: string[];
   blocked: string[];
 }
 
@@ -327,6 +354,7 @@ export const presenceOf = (profile: IMatchProfile): Presence => ({
   plus: isPlus(profile),
   verified: Boolean(profile.verifiedAt),
   country: profile.country ?? '',
+  zones: (profile.zones ?? []).map((membership) => membership.zone),
   blocked: profile.blocked.map(String),
 });
 
@@ -350,6 +378,10 @@ export function attach(presence: Presence, res: Response): void {
       plus: presence.plus,
       verified: presence.verified,
       country: presence.country,
+      zones: new Set(presence.zones),
+      zone: null,
+      zoneUntil: 0,
+      zoneTimer: null,
       blocked: new Set(presence.blocked),
       lines: new Set(),
       state: 'idle',
@@ -386,6 +418,7 @@ export function update(presence: Presence): void {
   person.plus = presence.plus;
   person.verified = presence.verified;
   person.country = presence.country;
+  person.zones = new Set(presence.zones);
   person.blocked = new Set(presence.blocked);
 }
 
@@ -442,9 +475,32 @@ function present(userId: string): Person {
 function unqueue(person: Person): void {
   queues[person.gender] = queues[person.gender].filter((id) => id !== person.userId);
   person.state = 'idle';
+  askZone(person, null);
 }
 
-export function enqueue(userId: string): { position: number } {
+/**
+ * Sets the zone someone wants to be matched in. For the first while only its
+ * members will do; then the line is tried again with anyone allowed, so a
+ * quiet zone never leaves someone waiting for nobody.
+ */
+function askZone(person: Person, zone: string | null): void {
+  if (person.zoneTimer) clearTimeout(person.zoneTimer);
+  person.zoneTimer = null;
+  person.zone = zone;
+  person.zoneUntil = zone ? Date.now() + ZONE_FIRST_MS : 0;
+  if (!zone) return;
+  person.zoneTimer = setTimeout(() => {
+    person.zoneTimer = null;
+    person.zoneUntil = 0;
+    pairUp();
+    announceQueue();
+  }, ZONE_FIRST_MS);
+}
+
+const holding = (person: Person) => Boolean(person.zone) && person.zoneUntil > Date.now();
+
+/** Joins the line; `zone` asks for someone from that zone first. */
+export function enqueue(userId: string, zone: string | null = null): { position: number } {
   const person = present(userId);
   if (person.state === 'calling') throw ApiError.conflict('You are in a call');
   if (!hoursAt().open && !(person.plus && lateAt().open)) {
@@ -462,6 +518,7 @@ export function enqueue(userId: string): { position: number } {
     queues[person.gender].push(userId);
     arrived(person.gender);
   }
+  if (person.zone !== zone) askZone(person, zone);
   pairUp();
   announceQueue();
   const position = queues[person.gender].indexOf(userId) + 1;
@@ -483,11 +540,29 @@ function canMeet(man: Person, woman: Person): boolean {
   return !last || Date.now() - last > REMATCH_MS;
 }
 
+/** Neither is still holding out for a zone the other isn't in. */
+const zonesAllow = (a: Person, b: Person) =>
+  (!holding(a) || b.zones.has(a.zone!)) && (!holding(b) || a.zones.has(b.zone!));
+
+/** The zone two people have in common: one that was asked for, else the first they share. */
+function sharedZone(a: Person, b: Person): string | null {
+  if (a.zone && b.zones.has(a.zone)) return a.zone;
+  if (b.zone && a.zones.has(b.zone)) return b.zone;
+  return [...a.zones].find((zone) => b.zones.has(zone)) ?? null;
+}
+
+/** How good a pair is: a zone that was asked for, then any shared zone, then the same country. */
+function fit(a: Person, b: Person): number {
+  const zone = sharedZone(a, b);
+  const asked = zone !== null && (zone === a.zone || zone === b.zone);
+  return (asked ? 4 : 0) + (zone ? 2 : 0) + (a.country && a.country === b.country ? 1 : 0);
+}
+
 /**
  * Pairs everyone it can. Two people who both asked to talk again go first,
- * whenever both are waiting; then oldest waiting first on both sides —
- * someone in the same country first, when one is waiting, and otherwise
- * whoever is.
+ * whenever both are waiting, zones or not; then oldest waiting first on both
+ * sides — someone who shares a zone first, then someone in the same country,
+ * and otherwise whoever is waiting.
  */
 function pairUp(): void {
   if (againPairs.size > 0) {
@@ -508,19 +583,42 @@ function pairUp(): void {
     if (!man || man.state !== 'waiting') continue;
     const open = queues.female.filter((id) => {
       const woman = people.get(id);
-      return woman?.state === 'waiting' && canMeet(man, woman);
+      return woman?.state === 'waiting' && canMeet(man, woman) && zonesAllow(man, woman);
     });
-    const near = man.country
-      ? open.find((id) => people.get(id)?.country === man.country)
-      : undefined;
-    const womanId = near ?? open[0];
-    if (womanId) begin(man, people.get(womanId)!);
+    /* The best fit; the one waiting longest among equals. */
+    let best: Person | null = null;
+    for (const id of open) {
+      const woman = people.get(id)!;
+      if (!best || fit(man, woman) > fit(man, best)) best = woman;
+    }
+    if (best) begin(man, best);
+  }
+}
+
+/**
+ * Something was said in a zone: tells its members who are here now. Not the
+ * author, and nobody the author blocked or who blocked them.
+ */
+export function announceInZone(
+  zone: string,
+  author: { userId: string; blocked: string[] },
+  dataFor: (userId: string) => unknown,
+): void {
+  const blocked = new Set(author.blocked);
+  for (const person of people.values()) {
+    if (person.userId === author.userId || !person.zones.has(zone)) continue;
+    if (blocked.has(person.userId) || person.blocked.has(author.userId)) continue;
+    tell(person.userId, 'zone', dataFor(person.userId));
   }
 }
 
 /* ------------------------------------------------------------ the call --- */
 
+const questionsOf = (zone: string | null) => (zone ? zoneOf(zone)?.questions : undefined);
+
 function begin(man: Person, woman: Person, callback = false): void {
+  /* Two people calling back already know each other: no zone to introduce them. */
+  const zone = callback ? null : sharedZone(man, woman);
   const call: Call = {
     id: `mc_${randomBytes(9).toString('base64url')}`,
     male: man.userId,
@@ -537,11 +635,12 @@ function begin(man: Person, woman: Person, callback = false): void {
     revealed: false,
     freeAdded: false,
     payers: new Map(),
-    prompt: pickPrompt(),
+    prompt: pickPrompt(undefined, questionsOf(zone)),
     promptSwaps: 0,
     again: new Set(),
     reunion: againPairs.has(pairKey(man.userId, woman.userId)),
     callback,
+    zone,
     dates: new Set(),
     timer: null,
   };
@@ -562,6 +661,7 @@ function begin(man: Person, woman: Person, callback = false): void {
       prompt: call.prompt,
       reunion: call.reunion,
       callback: call.callback,
+      zone: zoneName(call.zone),
     });
   }
   recent.set(pairKey(man.userId, woman.userId), call.matchedAt);
@@ -576,6 +676,7 @@ function begin(man: Person, woman: Person, callback = false): void {
     maleWaitMs: waits.male,
     femaleWaitMs: waits.female,
     callback,
+    zone,
   }).catch(() => undefined);
 }
 
@@ -654,7 +755,7 @@ export function nextPrompt(userId: string, callId: string): { prompt: string } {
     throw ApiError.conflict('That’s the last question — over to you two');
   }
   call.promptSwaps += 1;
-  call.prompt = pickPrompt(call.prompt);
+  call.prompt = pickPrompt(call.prompt, questionsOf(call.zone));
   for (const id of [call.male, call.female]) {
     tell(id, 'prompt', {
       callId,
@@ -1159,7 +1260,10 @@ setInterval(() => {
       queues[gender] = queues[gender].filter((userId) => {
         const person = people.get(userId);
         if (late && person?.plus) return true;
-        if (person) person.state = 'idle';
+        if (person) {
+          person.state = 'idle';
+          askZone(person, null);
+        }
         tell(userId, 'closed', {});
         return false;
       });
@@ -1214,6 +1318,7 @@ setInterval(() => {
 /** For tests: the hub back to empty. */
 export function resetMatchHub(): void {
   for (const call of calls.values()) if (call.timer) clearTimeout(call.timer);
+  for (const person of people.values()) askZone(person, null);
   people.clear();
   calls.clear();
   recent.clear();

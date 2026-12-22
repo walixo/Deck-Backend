@@ -19,6 +19,7 @@ import type {
   CreateMatchProfileInput,
   MatchPushInput,
   MatchQualityInput,
+  MatchQueueInput,
   MatchReportInput,
   MatchSectionRequestInput,
   MatchSignalInput,
@@ -116,7 +117,7 @@ function toProfileResponse(profile: IMatchProfile, pings = false) {
 const presence = hub.presenceOf;
 
 /** The caller's profile, ready to match — or a reason they cannot. */
-async function ready(req: Request): Promise<IMatchProfile> {
+export async function ready(req: Request): Promise<IMatchProfile> {
   const profile = await MatchProfile.findOne({ user: req.user!._id });
   if (!profile) throw ApiError.badRequest('Set up Match first');
   if (banned(profile)) throw ApiError.forbidden('Your account is paused after reports');
@@ -170,7 +171,13 @@ export async function requestSection(req: Request, res: Response): Promise<void>
   res.json({ success: true, data: toProfileResponse(profile) });
 }
 
-/** First visit: gender, the adult check, and age, city and a bio. */
+/** Memberships starting now, so nothing said before counts as unread. */
+const joining = (zones: string[] = []) => {
+  const now = new Date();
+  return zones.map((zone) => ({ zone, joinedAt: now, seenAt: now, read: [] }));
+};
+
+/** First visit: gender, the adult check, age, city and a bio, and any zones. */
 export async function createMe(req: Request, res: Response): Promise<void> {
   const input = req.body as CreateMatchProfileInput;
   const existing = await MatchProfile.findOne({ user: req.user!._id });
@@ -186,6 +193,8 @@ export async function createMe(req: Request, res: Response): Promise<void> {
     existing.ageAt = new Date();
     existing.city = input.city;
     existing.bio = input.bio;
+    /* Sent twice by a shaky connection: never overwrite zones already joined. */
+    if (!existing.zones?.length && input.zones?.length) existing.set('zones', joining(input.zones));
     await saveProfile(existing);
     hub.update(presence(existing));
     res.json({ success: true, data: toProfileResponse(existing) });
@@ -204,6 +213,7 @@ export async function createMe(req: Request, res: Response): Promise<void> {
     city: input.city,
     bio: input.bio,
     adultAt: new Date(),
+    zones: joining(input.zones),
     /* An unknown or own code is ignored, not refused: it shouldn't block signing up. */
     invitedBy: await inviterFor(input.invite, req.user!._id),
   });
@@ -294,9 +304,13 @@ export async function joinQueue(req: Request, res: Response): Promise<void> {
       });
     }
   }
+  const { zone } = req.body as MatchQueueInput;
+  if (zone && !(profile.zones ?? []).some((membership) => membership.zone === zone)) {
+    throw ApiError.conflict('Join that zone first');
+  }
   /* Fresh flags: Match+ or a badge may have arrived since the line opened. */
   hub.update(presence(profile));
-  res.json({ success: true, data: hub.enqueue(String(req.user!._id)) });
+  res.json({ success: true, data: hub.enqueue(String(req.user!._id), zone ?? null) });
 }
 
 export function leaveQueue(req: Request, res: Response): void {
@@ -453,6 +467,9 @@ export async function report(req: Request, res: Response): Promise<void> {
 
   const reporters = await MatchReport.distinct('reporter', {
     reported: other,
+    /* Calls only. Anyone in a zone can report a post without ever meeting its
+       author, so those hide the post and leave pausing to staff. */
+    callId: { $not: /^zone:/ },
     status: { $ne: 'dismissed' },
     createdAt: { $gt: new Date(Date.now() - REPORT_WINDOW_MS) },
   });

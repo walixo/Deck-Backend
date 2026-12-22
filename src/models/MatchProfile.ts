@@ -41,6 +41,16 @@ export const MATCH_EMAIL_ALERTS = ['dates', 'calls', 'nightly'] as const;
 export type MatchEmailAlert = (typeof MATCH_EMAIL_ALERTS)[number];
 export type MatchEmailAlerts = Record<MatchEmailAlert, boolean>;
 
+/** A zone someone joined (see `services/matchZones.ts`), and what they have read there. */
+export interface MatchZoneMembership {
+  zone: string;
+  joinedAt: Date;
+  /** Everything up to here counts as read. */
+  seenAt: Date;
+  /** Newer posts they opened one by one; emptied when they mark all read. */
+  read: mongoose.Types.ObjectId[];
+}
+
 export interface IMatchProfile extends Document {
   _id: mongoose.Types.ObjectId;
   user: mongoose.Types.ObjectId;
@@ -86,6 +96,8 @@ export interface IMatchProfile extends Document {
   city: string;
   /** A line about themselves, up to 160 characters. Empty until written. */
   bio: string;
+  /** The zones they are in, up to `MAX_ZONES`. Matching prefers someone who shares one. */
+  zones: MatchZoneMembership[];
   /** Match+ runs until this moment; null or past means not a member. */
   plusUntil: Date | null;
   /** When staff approved their selfie check; shown as a Verified badge. */
@@ -142,6 +154,20 @@ const profileSchema = new Schema<IMatchProfile>(
     ageAt: { type: Date, default: null },
     city: { type: String, default: '', trim: true, maxlength: 60 },
     bio: { type: String, default: '', trim: true, maxlength: 160 },
+    zones: {
+      type: [
+        new Schema<MatchZoneMembership>(
+          {
+            zone: { type: String, required: true },
+            joinedAt: { type: Date, required: true },
+            seenAt: { type: Date, required: true },
+            read: { type: [Schema.Types.ObjectId], default: [] },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     plusUntil: { type: Date, default: null },
     verifiedAt: { type: Date, default: null },
     inviteCode: { type: String, default: null },
@@ -167,6 +193,12 @@ profileSchema.index(
   { inviteCode: 1 },
   { unique: true, partialFilterExpression: { inviteCode: { $type: 'string' } } },
 );
+
+/* How many people are in each zone. */
+profileSchema.index({ 'zones.zone': 1 });
+/* Zone feeds leave out anyone who blocked the reader, and anyone paused. */
+profileSchema.index({ blocked: 1 });
+profileSchema.index({ bannedUntil: 1 });
 
 /* Most profiles have no handle yet: unique only among those that do. */
 profileSchema.index(

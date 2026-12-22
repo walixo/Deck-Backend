@@ -47,6 +47,7 @@ import {
   matchRevenue,
   matchSectionRequests,
   matchStats,
+  removeZonePost,
   saveMatchNight,
   pauseMatchUser,
   setMatchSection,
@@ -203,6 +204,7 @@ router.post(
   asyncHandler(pauseMatchUser),
 );
 router.post('/match/people/:userId/unpause', asyncHandler(unpauseMatchUser));
+router.delete('/match/zone-posts/:postId', asyncHandler(removeZonePost));
 router.post('/match/people/:userId/dismiss', asyncHandler(dismissMatchReports));
 router.patch(
   '/match/people/:userId/section',

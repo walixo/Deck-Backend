@@ -35,6 +35,8 @@ export interface IMatchCall extends Document {
   relayed: boolean;
   /** One of them called the other back by Match handle, rather than the line pairing them. */
   callback: boolean;
+  /** The zone that brought them together, if they shared one. */
+  zone: string | null;
   /** How the call sounded from each side, as each browser reported it at the end. */
   quality: { male: MatchCallQuality | null; female: MatchCallQuality | null };
   /** Who pressed share. Usernames are revealed only when both did. */
@@ -96,6 +98,7 @@ const callSchema = new Schema<IMatchCall>(
     extensions: { type: Number, default: 0 },
     relayed: { type: Boolean, default: false },
     callback: { type: Boolean, default: false },
+    zone: { type: String, default: null },
     quality: {
       male: { type: qualitySchema, default: null },
       female: { type: qualitySchema, default: null },
@@ -124,6 +127,7 @@ export type MatchReportStatus = (typeof MATCH_REPORT_STATUSES)[number];
 
 export interface IMatchReport extends Document {
   _id: mongoose.Types.ObjectId;
+  /** The call it is about — or, for something said in a zone, `zone:` and the post's id. */
   callId: string;
   reporter: mongoose.Types.ObjectId;
   reported: mongoose.Types.ObjectId;

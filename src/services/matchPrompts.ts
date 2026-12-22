@@ -41,11 +41,11 @@ export const MATCH_PROMPTS = [
   'Tea, coffee, or neither?',
 ] as const;
 
-/** A prompt for a new call, never the one just shown when asked for another. */
-export function pickPrompt(not?: string): string {
-  if (MATCH_PROMPTS.length < 2) return MATCH_PROMPTS[0];
+/** A prompt for a new call, never the one just shown when asked for another; a zone brings its own. */
+export function pickPrompt(not?: string, from: readonly string[] = MATCH_PROMPTS): string {
+  if (from.length < 2) return from[0];
   for (;;) {
-    const prompt = MATCH_PROMPTS[randomInt(MATCH_PROMPTS.length)];
+    const prompt = from[randomInt(from.length)];
     if (prompt !== not) return prompt;
   }
 }

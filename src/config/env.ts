@@ -229,6 +229,8 @@ export const env = {
    * time means moving this with it.
    */
   matchLateHours: Math.min(6, Math.max(0, Number(process.env.MATCH_LATE_HOURS ?? 1))),
+  /* "Find someone in this zone" holds out for a member this long, then takes anyone. */
+  matchZoneSeconds: Math.min(120, Math.max(0, Number(process.env.MATCH_ZONE_SECONDS ?? 20))),
   /*
    * Where Match lives, for the top-up checkout to send people back to. Bachs
    * needs a public address, so a local top-up never reaches checkout anyway.

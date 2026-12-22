@@ -3,7 +3,9 @@ import { MATCH_REPORT_REASONS } from '../models/MatchCall';
 import { MATCH_DATE_KINDS } from '../models/MatchDate';
 import { MATCH_GIFTS } from '../models/MatchMoney';
 import { MATCH_BILLINGS, MATCH_GENDERS } from '../models/MatchProfile';
+import { ZONE_POST_MAX } from '../models/MatchZonePost';
 import { handleProblem } from '../services/gameId';
+import { hasContactDetails, MAX_ZONES, zoneOf } from '../services/matchZones';
 
 /**
  * A username typed with or without its @, or pasted as a profile link; stored
@@ -81,6 +83,12 @@ export const createMatchProfileSchema = z
     city: cityField,
     bio: bioField,
     adult: z.literal(true, { errorMap: () => ({ message: 'Match is for people 18 and over' }) }),
+    /** Zones picked while signing up, by slug. */
+    zones: z
+      .array(z.string().refine((slug) => zoneOf(slug), 'No such zone'))
+      .max(MAX_ZONES, `Choose up to ${MAX_ZONES} zones`)
+      .transform((slugs) => [...new Set(slugs)])
+      .optional(),
     /** A friend's invite code, from the link they shared. */
     invite: z.string().trim().max(20).optional(),
   })
@@ -150,6 +158,36 @@ export const matchPushSchema = z
     expirationTime: z.number().nullable().optional(),
   })
   .strict();
+
+/** Joining the line; `zone` asks for someone from one of your zones first. */
+export const matchQueueSchema = z.object({ zone: z.string().max(40).optional() }).strict();
+
+/** A post or a reply. Runs of blank lines are squeezed, so one post can't fill a screen. */
+export const matchZonePostSchema = z
+  .object({
+    text: z
+      .string({ required_error: 'Write something first' })
+      .transform((value) =>
+        value
+          .replace(/[^\S\n]+/g, ' ')
+          .replace(/\s*\n\s*/g, '\n')
+          .trim(),
+      )
+      .pipe(
+        z
+          .string()
+          .min(2, 'Write something first')
+          .max(ZONE_POST_MAX, `Keep it to ${ZONE_POST_MAX} characters`)
+          .refine(
+            (value) => !hasContactDetails(value),
+            'Leave out phone numbers, links and usernames — swap those after a call',
+          ),
+      ),
+  })
+  .strict();
+
+/** Marks posts read: one zone's, or every zone's. */
+export const matchZoneReadSchema = z.object({ zone: z.string().max(40).optional() }).strict();
 
 export const matchSectionRequestSchema = z
   .object({ note: z.string().trim().max(300).optional() })
@@ -274,6 +312,9 @@ export const matchVerificationDecisionSchema = z
 
 export type CreateMatchProfileInput = z.infer<typeof createMatchProfileSchema>;
 export type UpdateMatchProfileInput = z.infer<typeof updateMatchProfileSchema>;
+export type MatchQueueInput = z.infer<typeof matchQueueSchema>;
+export type MatchZonePostInput = z.infer<typeof matchZonePostSchema>;
+export type MatchZoneReadInput = z.infer<typeof matchZoneReadSchema>;
 export type MatchSignalInput = z.infer<typeof matchSignalSchema>;
 export type MatchReportInput = z.infer<typeof matchReportSchema>;
 export type MatchPushInput = z.infer<typeof matchPushSchema>;

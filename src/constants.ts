@@ -369,6 +369,7 @@ export const AUDIT_ACTIONS = [
   'tv.show.deleted',
   'tv.episode.added',
   'tv.episode.deleted',
+  'match.zone-post.removed',
   'tv.schedule.changed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
