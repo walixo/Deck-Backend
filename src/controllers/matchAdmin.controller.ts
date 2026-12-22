@@ -10,8 +10,10 @@ import {
   MatchVerification,
 } from '../models/MatchMoney';
 import { MatchDay, MatchProfile } from '../models/MatchProfile';
+import { MatchZonePost } from '../models/MatchZonePost';
 import { User } from '../models/User';
 import { audit } from '../services/audit';
+import { deletePost, restorePosts } from './matchZones.controller';
 import * as hub from '../services/matchHub';
 import { hoursAt, matchDay } from '../services/matchHours';
 import { refreshNights } from '../services/matchNights';
@@ -266,6 +268,8 @@ export async function dismissMatchReports(req: Request, res: Response): Promise<
     { reported: userId, status: 'open' },
     { status: 'dismissed', reviewedAt: new Date() },
   );
+  /* Zone posts those reports had hidden come back. */
+  await restorePosts(profile.user);
   await audit(req, {
     action: 'match.reports.dismissed',
     targetType: 'user',
@@ -274,6 +278,28 @@ export async function dismissMatchReports(req: Request, res: Response): Promise<
     summary: `Dismissed ${result.modifiedCount} Match report${result.modifiedCount === 1 ? '' : 's'} about ${label}`,
   });
   res.json({ success: true, data: { dismissed: result.modifiedCount } });
+}
+
+/** Deletes one zone post, and its replies, whatever happens to its author. */
+export async function removeZonePost(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.postId);
+  const post = mongoose.isValidObjectId(id) ? await MatchZonePost.findById(id) : null;
+  if (!post) throw ApiError.notFound('That post is already gone');
+  await deletePost(post);
+  /* Dealt with: these reports close, any others about the person stay open. */
+  await MatchReport.updateMany(
+    { callId: `zone:${id}`, status: 'open' },
+    { status: 'actioned', reviewedAt: new Date() },
+  );
+  await audit(req, {
+    action: 'match.zone-post.removed',
+    targetType: 'user',
+    targetId: post.user,
+    targetLabel: 'Zone post',
+    summary: 'Removed a post from a Match zone',
+    before: { zone: post.zone, text: post.text },
+  });
+  res.json({ success: true, data: { removed: true } });
 }
 
 export async function matchSectionRequests(_req: Request, res: Response): Promise<void> {

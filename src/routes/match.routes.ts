@@ -16,7 +16,7 @@ import {
   proposeDate,
   wantDate,
 } from '../controllers/matchDates.controller';
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import {
   again,
   answerRing,
@@ -60,6 +60,21 @@ import {
   submitVerification,
   verifyTopup,
 } from '../controllers/matchWallet.controller';
+import {
+  createPost,
+  createReply,
+  deleteOwnPost,
+  joinZone,
+  leaveZone,
+  listZones,
+  markRead,
+  readPost,
+  relate,
+  replies,
+  reportPost,
+  unrelate,
+  zoneFeed,
+} from '../controllers/matchZones.controller';
 import { requireAuth } from '../middleware/auth';
 import { rateLimit } from '../middleware/rateLimit';
 import { validate } from '../middleware/validate';
@@ -73,11 +88,14 @@ import {
   matchQualitySchema,
   matchRedeemSchema,
   matchPushSchema,
+  matchQueueSchema,
   matchReportSchema,
   matchSectionRequestSchema,
   matchSignalSchema,
   matchTopupSchema,
   matchVerificationSchema,
+  matchZonePostSchema,
+  matchZoneReadSchema,
   updateMatchProfileSchema,
 } from '../validators/match.validators';
 
@@ -136,7 +154,7 @@ router.get('/stream', auth, asyncHandler(stream));
 /* The unsubscribe link in Match emails: signed, so no sign-in. POST is mail apps' one-click button. */
 router.get('/email/off', queueLimiter, asyncHandler(emailOff));
 router.post('/email/off', queueLimiter, asyncHandler(emailOff));
-router.post('/queue', queueLimiter, auth, asyncHandler(joinQueue));
+router.post('/queue', queueLimiter, auth, validate(matchQueueSchema), asyncHandler(joinQueue));
 router.delete('/queue', auth, leaveQueue);
 router.post('/calls/:callId/signal', signalLimiter, auth, validate(matchSignalSchema), signal);
 /* Asked for before joining the line; the relay's credentials are short-lived. */
@@ -183,6 +201,53 @@ router.post(
   validate(matchReportSchema),
   asyncHandler(report),
 );
+
+/* Zones. Posting is counted per account; reading and tapping are looser. */
+const perAccount = (req: Request) => (req.user ? `user:${String(req.user._id)}` : undefined);
+const postLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  max: 12,
+  message: 'That’s a lot of posts — take a short break',
+  key: perAccount,
+});
+const replyLimiter = rateLimit({
+  windowMs: 10 * 60_000,
+  max: 40,
+  message: 'Slow down a little',
+  key: perAccount,
+});
+const tapLimiter = rateLimit({ windowMs: 60_000, max: 120, key: perAccount });
+router.get('/zones', auth, asyncHandler(listZones));
+router.get('/zones/feed', auth, asyncHandler(zoneFeed));
+router.post('/zones/read', auth, tapLimiter, validate(matchZoneReadSchema), asyncHandler(markRead));
+router.post('/zones/:zone/join', auth, tapLimiter, asyncHandler(joinZone));
+router.delete('/zones/:zone/join', auth, tapLimiter, asyncHandler(leaveZone));
+router.post(
+  '/zones/:zone/posts',
+  auth,
+  postLimiter,
+  validate(matchZonePostSchema),
+  asyncHandler(createPost),
+);
+router.get('/zones/posts/:postId/replies', auth, asyncHandler(replies));
+router.post(
+  '/zones/posts/:postId/replies',
+  auth,
+  replyLimiter,
+  validate(matchZonePostSchema),
+  asyncHandler(createReply),
+);
+router.post('/zones/posts/:postId/read', auth, tapLimiter, asyncHandler(readPost));
+router.post('/zones/posts/:postId/relate', auth, tapLimiter, asyncHandler(relate));
+router.delete('/zones/posts/:postId/relate', auth, tapLimiter, asyncHandler(unrelate));
+router.post(
+  '/zones/posts/:postId/report',
+  auth,
+  reportLimiter,
+  validate(matchReportSchema),
+  asyncHandler(reportPost),
+);
+router.delete('/zones/posts/:postId', auth, tapLimiter, asyncHandler(deleteOwnPost));
 
 /* The wallet. */
 router.get('/wallet', auth, asyncHandler(getWallet));
