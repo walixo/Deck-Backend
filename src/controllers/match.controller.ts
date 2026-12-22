@@ -14,6 +14,7 @@ import { pushPublicKey } from '../services/matchPing';
 import { HANDLE_COOLDOWN_MS } from '../services/gameId';
 import { iceServersFor } from '../services/matchRelay';
 import { isPlus } from '../services/matchWallet';
+import { zoneOf } from '../services/matchZones';
 import { ApiError } from '../utils/ApiError';
 import type {
   CreateMatchProfileInput,
@@ -544,6 +545,12 @@ export async function matches(req: Request, res: Response): Promise<void> {
         verified: verified.has(String(others[index])),
         gifts: giftsFor(call.callId),
         at: call.revealedAt,
+        /* Both were on the call, so neither learns anything new from these. */
+        zone: (call.zone && zoneOf(call.zone)?.name) || null,
+        talkedSeconds:
+          call.startedAt && call.endedAt
+            ? Math.max(0, Math.round((call.endedAt.getTime() - call.startedAt.getTime()) / 1000))
+            : null,
       }))
       .filter((match) => match.handles.x || match.handles.instagram || match.handles.handle),
   });
