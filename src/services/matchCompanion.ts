@@ -376,6 +376,12 @@ class CompanionCall {
   }
 }
 
+/** Where the browser opens a call: this server directly, or null for the page's own address. */
+export const companionSocketUrl = (): string | null =>
+  env.companion.publicUrl
+    ? `${env.companion.publicUrl.replace(/^http/, 'ws')}${COMPANION_PATH}`
+    : null;
+
 /** Deck's own sites; in development, any port on localhost and its subdomains. */
 function allowedOrigin(origin: string | undefined): boolean {
   if (!origin) return false;

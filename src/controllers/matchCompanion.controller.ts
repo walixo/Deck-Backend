@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { MatchCompanionMemory } from '../models/MatchCompanion';
 import { env } from '../config/env';
 import { COMPANIONS } from '../services/companions';
-import { companionTicket } from '../services/matchCompanion';
+import { companionSocketUrl, companionTicket } from '../services/matchCompanion';
 import { MATCH_PRICES } from '../services/matchWallet';
 import { ApiError } from '../utils/ApiError';
 import { ready } from './match.controller';
@@ -35,7 +35,7 @@ export async function startCompanionCall(req: Request, res: Response): Promise<v
   on();
   const profile = await ready(req);
   const ticket = await companionTicket(String(profile.user), String(req.params.companion));
-  res.status(201).json({ success: true, data: { ticket } });
+  res.status(201).json({ success: true, data: { ticket, url: companionSocketUrl() } });
 }
 
 /** Clears what a companion remembers about them, for good. */
