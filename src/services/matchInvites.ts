@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { env } from '../config/env';
 import { MatchProfile, type IMatchProfile } from '../models/MatchProfile';
 import { notify, onCallStarted } from './matchHub';
+import { remember } from './matchNotices';
 import { addCredit, naira } from './matchWallet';
 
 /**
@@ -115,6 +116,12 @@ export async function rewardFirstCall(userId: string): Promise<void> {
     creditMinor: friendBalance,
     message: `${naira(bonus)} free credit — thanks for coming through a friend's invite`,
   });
+  void remember(userId, {
+    kind: 'invite',
+    about: ref,
+    title: `You got ${naira(bonus)} free credit`,
+    body: 'Thanks for coming through a friend’s invite.',
+  });
 
   const paidFor = await MatchProfile.countDocuments({
     invitedBy: inviter,
@@ -134,6 +141,12 @@ export async function rewardFirstCall(userId: string): Promise<void> {
       amountMinor: bonus,
       creditMinor: inviterBalance,
       message: `A friend you invited just had their first call — ${naira(bonus)} free credit`,
+    });
+    void remember(String(inviter), {
+      kind: 'invite',
+      about: ref,
+      title: `You got ${naira(bonus)} free credit`,
+      body: 'A friend you invited had their first call.',
     });
   } catch {
     /* The inviter's profile is gone: nothing to pay into. */

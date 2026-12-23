@@ -123,6 +123,8 @@ export interface IMatchProfile extends Document {
   policySeen: string;
   /** Last time they opened Match, to the hour: the nightly email goes only to people seen lately. */
   seenAt: Date | null;
+  /** How far they have read in the bell. */
+  noticesSeenAt: Date | null;
   /** When the last "Match opens tonight" email went, so it goes once a night. */
   nightlyEmailAt: Date | null;
   createdAt: Date;
@@ -198,6 +200,7 @@ const profileSchema = new Schema<IMatchProfile>(
     },
     policySeen: { type: String, default: '' },
     seenAt: { type: Date, default: null },
+    noticesSeenAt: { type: Date, default: null },
     nightlyEmailAt: { type: Date, default: null },
   },
   { timestamps: true },

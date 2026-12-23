@@ -4,6 +4,7 @@ import { MatchDate, type IMatchDate, type MatchDateKind } from '../models/MatchD
 import { MatchProfile } from '../models/MatchProfile';
 import * as hub from '../services/matchHub';
 import { emailAlert } from '../services/matchMail';
+import { forgetBetween, remember } from '../services/matchNotices';
 import { pushTo } from '../services/matchPing';
 import { ApiError } from '../utils/ApiError';
 import type { MatchDatePlanInput } from '../validators/match.validators';
@@ -98,8 +99,17 @@ async function mine(req: Request): Promise<IMatchDate> {
 }
 
 /** Tells the other person: on Match if they're on it, by push and email if they're not. */
-function nudge(userId: string, dateId: string, title: string, body: string): void {
+function nudge(
+  userId: string,
+  from: string,
+  dateId: string,
+  title: string,
+  body: string,
+  /** The bell's words, where the message's own tell them to open Match. */
+  inside = body,
+): void {
   hub.notify(userId, 'date', { dateId, title, body });
+  void remember(userId, { kind: 'date', about: dateId, title, body: inside, from });
   if (hub.isOnline(userId)) return;
   void pushTo(userId, JSON.stringify({ title, body, url: '/' }), 60 * 60);
   void emailAlert(userId, 'dates', dateId, {
@@ -124,13 +134,14 @@ export async function wantDate(req: Request, res: Response): Promise<void> {
       { $setOnInsert: { callId, male: result.male, female: result.female } },
       { upsert: true, new: true },
     );
-    for (const id of [result.male, result.female]) {
-      hub.notify(id, 'date', {
-        dateId: String(date._id),
-        callId,
-        title: 'You both want a date',
-        body: 'Plan it together in Your dates.',
-      });
+    const said = { title: 'You both want a date', body: 'Plan it together in Your dates.' };
+    const dateId = String(date._id);
+    for (const [id, from] of [
+      [result.male, result.female],
+      [result.female, result.male],
+    ]) {
+      hub.notify(id, 'date', { dateId, callId, ...said });
+      void remember(id, { kind: 'date', about: dateId, from, ...said });
     }
   }
   res.json({ success: true, data: { mutual: result.mutual } });
@@ -176,11 +187,14 @@ export async function proposeDate(req: Request, res: Response): Promise<void> {
   date.setAt = null;
   await date.save();
   const handle = (await MatchProfile.findOne({ user: me }).select('handle'))?.handle;
+  const plan = `${KIND_NAMES[input.kind]}${input.place ? ` at ${input.place}` : ''}, ${whenOf(input.day, input.time)}`;
   nudge(
     String(otherOf(date, me)),
+    String(me),
     String(date._id),
     handle ? `@${handle} suggested a date` : 'You have a date to look at',
-    `${KIND_NAMES[input.kind]}${input.place ? ` at ${input.place}` : ''}, ${whenOf(input.day, input.time)} — open Match to accept or suggest another.`,
+    `${plan} — open Match to accept or suggest another.`,
+    `${plan}. Accept it or suggest another.`,
   );
   res.json({ success: true, data: await view(date, me) });
 }
@@ -199,6 +213,7 @@ export async function acceptDate(req: Request, res: Response): Promise<void> {
   const handle = (await MatchProfile.findOne({ user: me }).select('handle'))?.handle;
   nudge(
     String(otherOf(date, me)),
+    String(me),
     String(date._id),
     'It’s a date',
     `${handle ? `@${handle}` : 'They'} accepted your plan. Stay safe — meet somewhere public.`,
@@ -217,6 +232,7 @@ export async function cancelDate(req: Request, res: Response): Promise<void> {
     await date.save();
     nudge(
       String(otherOf(date, me)),
+      String(me),
       String(date._id),
       'A date was called off',
       'Plans change — no reason needed.',
@@ -225,7 +241,7 @@ export async function cancelDate(req: Request, res: Response): Promise<void> {
   res.json({ success: true, data: await view(date, me) });
 }
 
-/** A report or block between two people calls off any date between them, quietly. */
+/** A report or block between two people calls off any date between them, and clears its news. */
 export async function cancelDatesBetween(a: string, b: string, by: string): Promise<void> {
   await MatchDate.updateMany(
     {
@@ -237,4 +253,5 @@ export async function cancelDatesBetween(a: string, b: string, by: string): Prom
     },
     { status: 'cancelled', cancelledBy: by, cancelledAt: new Date() },
   );
+  await forgetBetween(a, b);
 }

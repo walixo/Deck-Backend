@@ -29,6 +29,7 @@ import {
   topupReference,
 } from '../services/matchWallet';
 import { COMPANION_REF } from '../services/matchCompanion';
+import { remember } from '../services/matchNotices';
 import { ApiError } from '../utils/ApiError';
 import type {
   MatchGiftInput,
@@ -239,8 +240,21 @@ export async function sendGift(req: Request, res: Response): Promise<void> {
   const to = call.male.equals(me) ? call.female : call.male;
   const price = MATCH_PRICES.gift[gift];
   const creditMinor = await spend(me, price, 'gift', call.callId, `Sent a ${gift}`);
-  await MatchGift.create({ callId: call.callId, from: me, to, gift, priceMinor: price });
+  const sent = await MatchGift.create({
+    callId: call.callId,
+    from: me,
+    to,
+    gift,
+    priceMinor: price,
+  });
   hub.notify(String(to), 'gift', { callId: call.callId, gift });
+  void remember(String(to), {
+    kind: 'gift',
+    about: String(sent._id),
+    title: `${profile.handle ? `@${profile.handle}` : 'A match'} sent you a ${gift}`,
+    body: 'They’re in Your matches.',
+    from: String(me),
+  });
   res.status(201).json({ success: true, data: { gift, creditMinor } });
 }
 
