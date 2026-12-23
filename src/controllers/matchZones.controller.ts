@@ -5,6 +5,7 @@ import { MatchReport } from '../models/MatchCall';
 import { MatchProfile, type IMatchProfile } from '../models/MatchProfile';
 import { MatchZonePost, type IMatchZonePost } from '../models/MatchZonePost';
 import * as hub from '../services/matchHub';
+import { remember } from '../services/matchNotices';
 import { aliasIn, MATCH_ZONES, MAX_ZONES, zoneOf } from '../services/matchZones';
 import { ApiError } from '../utils/ApiError';
 import type {
@@ -286,6 +287,15 @@ export async function createReply(req: Request, res: Response): Promise<void> {
     /** On something this person wrote. */
     toYou: String(post.user) === userId,
   }));
+  if (!post.user.equals(me.user)) {
+    void remember(String(post.user), {
+      kind: 'reply',
+      about: String(post._id),
+      title: `${who.name} replied to your post`,
+      body: `In ${zoneOf(post.zone)?.name ?? 'your zone'}.`,
+      from: String(me.user),
+    });
+  }
   res.status(201).json({ success: true, data: toReply(reply, post, me) });
 }
 

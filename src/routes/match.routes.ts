@@ -21,6 +21,7 @@ import {
   listCompanions,
   startCompanionCall,
 } from '../controllers/matchCompanion.controller';
+import { listNotices, seeNotices } from '../controllers/matchNotices.controller';
 import { Router, type Request } from 'express';
 import {
   again,
@@ -87,6 +88,7 @@ import { asyncHandler } from '../utils/asyncHandler';
 import {
   createMatchProfileSchema,
   matchDatePlanSchema,
+  matchNoticesSeenSchema,
   matchBrandBuySchema,
   matchGiftCardSchema,
   matchGiftSchema,
@@ -155,6 +157,9 @@ router.post(
 );
 router.post('/dates/:dateId/accept', queueLimiter, auth, asyncHandler(acceptDate));
 router.post('/dates/:dateId/cancel', queueLimiter, auth, asyncHandler(cancelDate));
+/* The bell: what happened while they were away. */
+router.get('/notices', auth, asyncHandler(listNotices));
+router.post('/notices/seen', auth, validate(matchNoticesSeenSchema), asyncHandler(seeNotices));
 router.get('/stream', auth, asyncHandler(stream));
 /* The unsubscribe link in Match emails: signed, so no sign-in. POST is mail apps' one-click button. */
 router.get('/email/off', queueLimiter, asyncHandler(emailOff));

@@ -94,6 +94,10 @@ export const createMatchProfileSchema = z
   })
   .strict();
 
+/** How far they have read in the bell: when the newest one shown happened. */
+export const matchNoticesSeenSchema = z.object({ until: z.string().datetime() });
+export type MatchNoticesSeenInput = z.infer<typeof matchNoticesSeenSchema>;
+
 export const updateMatchProfileSchema = z
   .object({
     x: xField.optional(),

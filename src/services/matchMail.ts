@@ -10,6 +10,7 @@ import {
 import { User } from '../models/User';
 import { hoursAt } from './matchHours';
 import { isOnline, onRingMissed } from './matchHub';
+import { remember } from './matchNotices';
 import { tonight } from './matchNights';
 import { sendMail } from './mail';
 
@@ -187,9 +188,16 @@ export async function sendNightlyEmails(now = Date.now()): Promise<{ sent: numbe
   return { sent };
 }
 
-/** Starts the missed-call emails. The nightly one runs from the scheduler. */
+/** Starts the missed-call notices and emails. The nightly one runs from the scheduler. */
 export function startMatchMail(): void {
-  onRingMissed((userId, callerHandle) => {
+  onRingMissed((userId, callerHandle, callerId) => {
+    void remember(userId, {
+      kind: 'missed',
+      about: callerId,
+      title: `You missed a call from @${callerHandle}`,
+      body: 'Call them back from Your matches while Match is open.',
+      from: callerId,
+    });
     void emailMissedCall(userId, callerHandle).catch(() => undefined);
   });
 }
