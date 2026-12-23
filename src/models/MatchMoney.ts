@@ -60,6 +60,8 @@ export const MatchTopup: Model<IMatchTopup> =
 export const MATCH_LEDGER_KINDS = [
   'topup',
   'minute',
+  /** Time with an AI companion. */
+  'companion',
   'gift',
   'entry',
   'badge',

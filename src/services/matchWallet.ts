@@ -33,6 +33,8 @@ export const MATCH_PRICES = {
   minute: 100_00,
   /** Paid time by the second: ₦2, about ₦120 a minute, for those who'd rather pay for what they use. */
   second: 2_00,
+  /** Time with an AI companion, by the second: ₦60 a minute, half a call between people. */
+  companionSecond: 1_00,
   gift: { rose: 200_00, drink: 500_00 } satisfies Record<MatchGiftKind, number>,
   /*
    * Free. Verification is a safety feature, and charging for it made anyone

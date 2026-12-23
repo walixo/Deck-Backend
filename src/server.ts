@@ -4,6 +4,7 @@ import { env } from './config/env';
 import { checkBachsKey } from './services/bachs';
 import { assertSigningKey } from './services/gameIdKeys';
 import { loadAgainPairs, loadTalkedCounts } from './services/matchHub';
+import { endCompanionCalls, startCompanions } from './services/matchCompanion';
 import { startInvites } from './services/matchInvites';
 import { startStreaks } from './services/matchStreaks';
 import { startBrandRetries } from './services/brandCards';
@@ -56,6 +57,7 @@ async function bootstrap(): Promise<void> {
     console.error(`[match] could not load who wants to talk again: ${error.message}`);
   });
   startInvites();
+  if (env.companion.enabled) startCompanions(server);
   startStreaks();
 
   /* In the background: a slow provider must not hold up the server starting. */
@@ -106,6 +108,9 @@ async function bootstrap(): Promise<void> {
     }, SHUTDOWN_GRACE_MS);
     forced.unref();
 
+    /* AI calls hold a connection open and hold credit: both are let go first. */
+    const companions = endCompanionCalls();
+
     server.close(() => {
       /*
        * Mongo last, and actually closed.
@@ -116,7 +121,8 @@ async function bootstrap(): Promise<void> {
        * write no chance to land. Closing the HTTP server first means no new
        * request can arrive to need the connection we are about to end.
        */
-      void disconnectDatabase()
+      void companions
+        .then(disconnectDatabase)
         .catch(() => undefined)
         .finally(() => process.exit(0));
     });
