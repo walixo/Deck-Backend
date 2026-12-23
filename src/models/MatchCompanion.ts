@@ -41,6 +41,11 @@ export interface IMatchCompanionCall {
   costUsd: number;
   tokens: { audioIn: number; textIn: number; cached: number; audioOut: number; textOut: number };
   endReason: string;
+  /**
+   * For a call that ended because they said they are under 18: when staff
+   * looked and let them call again. Until then the account can't.
+   */
+  ageClearedAt: Date | null;
 }
 
 const count = { type: Number, default: 0 };
@@ -54,8 +59,14 @@ const callSchema = new Schema<IMatchCompanionCall>({
   costUsd: count,
   tokens: { audioIn: count, textIn: count, cached: count, audioOut: count, textOut: count },
   endReason: { type: String, default: '' },
+  ageClearedAt: { type: Date, default: null },
 });
 callSchema.index({ user: 1, startedAt: -1 });
+/* Few calls end this way: what staff list, and what stops the next call. */
+callSchema.index(
+  { user: 1 },
+  { partialFilterExpression: { endReason: 'age' }, name: 'age_blocks' },
+);
 
 export const MatchCompanionCall: Model<IMatchCompanionCall> =
   mongoose.models.MatchCompanionCall ??

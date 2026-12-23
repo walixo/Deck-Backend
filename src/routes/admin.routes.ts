@@ -42,6 +42,8 @@ import {
   deleteMatchNight,
   listMatchNights,
   listMatchVerifications,
+  clearMatchAiBlock,
+  matchAiBlocks,
   matchReports,
   matchQuality,
   matchRevenue,
@@ -213,6 +215,9 @@ router.patch(
 );
 router.delete('/match/people/:userId/section-request', asyncHandler(declineMatchSection));
 router.put('/site', validate(siteSettingsSchema), asyncHandler(updateSite));
+router.get('/match/ai-blocks', asyncHandler(matchAiBlocks));
+router.delete('/match/people/:userId/ai-block', asyncHandler(clearMatchAiBlock));
+
 router.get('/match/quality', asyncHandler(matchQuality));
 router.get('/match/brand-cards', asyncHandler(adminBrandCards));
 router.post('/match/brand-cards/sync', asyncHandler(syncBrandCards));
