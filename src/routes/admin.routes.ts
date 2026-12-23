@@ -24,6 +24,7 @@ import {
   updateUserRole,
   setUserVerified,
 } from '../controllers/admin.controller';
+import { getInsights } from '../controllers/adminInsights.controller';
 import { createCategory, deleteCategory, updateCategory } from '../controllers/category.controller';
 import { listFundraiseApplications, reviewFundraise } from '../controllers/fundraise.controller';
 import {
@@ -115,6 +116,7 @@ const router = Router();
 router.use(asyncHandler(requireAuth), requireAdmin);
 
 router.get('/overview', asyncHandler(getOverview));
+router.get('/insights', asyncHandler(getInsights));
 
 /* Vault: the gate on the supply side. An issuer is not sellable to
    distributors until somebody here approves it. */
