@@ -304,6 +304,29 @@ export const env = {
     apiUrl: process.env.CLOUDFLARE_API_URL ?? 'https://api.cloudflare.com/client/v4',
   },
 
+  /*
+   * AI companions on Match, through Google's Gemini Live API. The key needs
+   * billing on: on the free tier Google may read what people say. Off in
+   * production until MATCH_COMPANION=on. The URLs are for tests only.
+   */
+  companion: {
+    enabled: process.env.MATCH_COMPANION
+      ? process.env.MATCH_COMPANION === 'on'
+      : process.env.NODE_ENV !== 'production',
+    apiKey: process.env.GEMINI_API_KEY ?? '',
+    model: process.env.GEMINI_LIVE_MODEL ?? 'gemini-live-1',
+    /** For the notes after a call: the first that answers. */
+    textModels: (process.env.GEMINI_TEXT_MODELS ?? 'gemini-3.5-flash-lite,gemini-3.6-flash')
+      .split(',')
+      .map((model) => model.trim()),
+    liveUrl: process.env.GEMINI_LIVE_URL ?? '',
+    textUrl: process.env.GEMINI_TEXT_URL ?? '',
+    /** The most companion time one person can have in 24 hours. */
+    dailySeconds: Math.max(10, Number(process.env.MATCH_COMPANION_DAILY_SECONDS ?? 3600)),
+    /** For the test cost meter only; nobody is charged by it. */
+    ngnPerUsd: Number(process.env.COMPANION_NGN_PER_USD ?? 1530),
+  },
+
   cloudflareTurn: {
     keyId: process.env.CLOUDFLARE_TURN_KEY_ID ?? '',
     apiToken: process.env.CLOUDFLARE_TURN_API_TOKEN ?? '',

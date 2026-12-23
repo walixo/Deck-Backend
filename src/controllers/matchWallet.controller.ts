@@ -28,6 +28,7 @@ import {
   spend,
   topupReference,
 } from '../services/matchWallet';
+import { COMPANION_REF } from '../services/matchCompanion';
 import { ApiError } from '../utils/ApiError';
 import type {
   MatchGiftInput,
@@ -290,16 +291,17 @@ export async function submitVerification(req: Request, res: Response): Promise<v
 
 /* ------------------------------------------------------------ spending --- */
 
-/** What each kind of spend is shown as. Refunds come back off calls, where they start. */
+/** What each kind of spend is shown as. Refunds come back off the calls they were for. */
 const SPEND_GROUPS = {
   minute: 'calls',
+  companion: 'companion',
   gift: 'gifts',
   plus: 'plus',
   entry: 'nights',
   badge: 'nights',
 } as const;
 type SpendGroup = (typeof SPEND_GROUPS)[keyof typeof SPEND_GROUPS];
-const SPEND_ORDER: SpendGroup[] = ['calls', 'gifts', 'plus', 'nights'];
+const SPEND_ORDER: SpendGroup[] = ['calls', 'companion', 'gifts', 'plus', 'nights'];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /* A spend at 12:30am belongs to the night before: Match+ talks until midnight
@@ -347,17 +349,27 @@ export async function getSpending(req: Request, res: Response): Promise<void> {
       createdAt: range,
       kind: { $in: [...Object.keys(SPEND_GROUPS), 'refund'] },
     })
-      .select('kind amountMinor createdAt')
+      .select('kind amountMinor ref createdAt')
       .lean(),
     MatchCall.countDocuments({ $or: [{ male: me }, { female: me }], startedAt: range }),
     MatchCall.countDocuments({ $or: [{ male: me }, { female: me }], revealedAt: range }),
   ]);
 
-  const groups: Record<SpendGroup, number> = { calls: 0, gifts: 0, plus: 0, nights: 0 };
+  const groups: Record<SpendGroup, number> = {
+    calls: 0,
+    companion: 0,
+    gifts: 0,
+    plus: 0,
+    nights: 0,
+  };
   const perNight = new Map<string, number>(days.map((day) => [day, 0]));
   for (const row of rows) {
     const group: SpendGroup =
-      row.kind === 'refund' ? 'calls' : SPEND_GROUPS[row.kind as keyof typeof SPEND_GROUPS];
+      row.kind !== 'refund'
+        ? SPEND_GROUPS[row.kind as keyof typeof SPEND_GROUPS]
+        : row.ref?.startsWith(COMPANION_REF)
+          ? 'companion'
+          : 'calls';
     const minor = -row.amountMinor;
     groups[group] += minor;
     const night = nightOf(row.createdAt.getTime());

@@ -16,6 +16,11 @@ import {
   proposeDate,
   wantDate,
 } from '../controllers/matchDates.controller';
+import {
+  forgetMe,
+  listCompanions,
+  startCompanionCall,
+} from '../controllers/matchCompanion.controller';
 import { Router, type Request } from 'express';
 import {
   again,
@@ -248,6 +253,11 @@ router.post(
   asyncHandler(reportPost),
 );
 router.delete('/zones/posts/:postId', auth, tapLimiter, asyncHandler(deleteOwnPost));
+
+/* AI companions. The call itself is a WebSocket, in services/matchCompanion.ts. */
+router.get('/companions', auth, asyncHandler(listCompanions));
+router.post('/companions/:companion/calls', auth, moneyLimiter, asyncHandler(startCompanionCall));
+router.delete('/companions/:companion/memory', auth, tapLimiter, asyncHandler(forgetMe));
 
 /* The wallet. */
 router.get('/wallet', auth, asyncHandler(getWallet));
