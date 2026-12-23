@@ -321,6 +321,15 @@ export const env = {
       .map((model) => model.trim()),
     liveUrl: process.env.GEMINI_LIVE_URL ?? '',
     textUrl: process.env.GEMINI_TEXT_URL ?? '',
+    /**
+     * This server's own public address. Calls are a WebSocket, which the
+     * site's /api rewrite on Vercel refuses, so the browser is sent straight
+     * here. Render sets RENDER_EXTERNAL_URL itself; empty means the page's own
+     * address, which is right in development.
+     */
+    publicUrl: (process.env.COMPANION_PUBLIC_URL ?? process.env.RENDER_EXTERNAL_URL ?? '')
+      .trim()
+      .replace(/\/+$/, ''),
     /** The most companion time one person can have in 24 hours. */
     dailySeconds: Math.max(10, Number(process.env.MATCH_COMPANION_DAILY_SECONDS ?? 3600)),
     /** For the test cost meter only; nobody is charged by it. */
