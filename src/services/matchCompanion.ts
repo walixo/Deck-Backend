@@ -116,6 +116,7 @@ class CompanionCall {
   private saidGoodbye = false;
   /** Set as soon as they say so, so hanging up first doesn't hide it. */
   private tooYoung = false;
+  private saving: Promise<void> = Promise.resolve();
   private allowedSeconds = 0;
   private heardBytes = 0;
   private ended = false;
@@ -134,11 +135,14 @@ class CompanionCall {
   }
 
   async begin(): Promise<void> {
-    const [memory, used] = await Promise.all([
+    const [memory, used, blocked] = await Promise.all([
       MatchCompanionMemory.findOne({ user: this.userId, character: this.companion.id }).lean(),
       secondsToday(this.userId),
+      /* Again here: their pass may be from before they said it. */
+      MatchCompanionCall.exists({ user: this.userId, ...AGE_BLOCK }),
     ]);
     if (this.ended) return;
+    if (blocked) return void this.end('age');
     this.notes = memory?.notes ?? '';
     this.calls = memory?.calls ?? 0;
     this.allowedSeconds = env.companion.dailySeconds - used;
@@ -155,7 +159,10 @@ class CompanionCall {
         onWords: (who, text) => this.heard(who, text),
         onUsage: (usage) => addUsage(this.usage, usage),
         onHangUp: () => {
+          if (this.tooYoung) return;
           this.tooYoung = true;
+          /* Saved now, not after the goodbye, so no other call can start meanwhile. */
+          this.saving = this.save('age', 0);
           setTimeout(() => void this.end('age'), LAST_WORDS_MS);
         },
         onLost: (why) => {
@@ -202,7 +209,11 @@ class CompanionCall {
       this.buying = false;
     }
     if (this.ended) {
-      await refund(this.userId, BLOCK_MINOR, this.id, 'Call ended first');
+      /* Nothing awaits a renewal, so a throw here would take the server down. */
+      await refund(this.userId, BLOCK_MINOR, this.id, 'Call ended first').catch((error: Error) => {
+        // eslint-disable-next-line no-console
+        console.error(`[companion] ${this.id} refund failed: ${error.message}`);
+      });
       return false;
     }
     this.spentMinor += BLOCK_MINOR;
@@ -332,23 +343,31 @@ class CompanionCall {
     });
     this.socket.close(1000);
     if (!this.liveAt) return;
+    await this.saving;
+    await this.save(reason, seconds);
+    /* Not waited for: a new call must not be held up by the last one's notes. */
+    if (reason !== 'restart' && reason !== 'age') void this.remember();
+  }
+
+  /** Writes the call's record, or brings the one already written up to date. */
+  private async save(endReason: EndReason, seconds: number): Promise<void> {
     const { costUsd, ...tokens } = this.usage;
-    await MatchCompanionCall.create({
-      callId: this.id,
-      user: this.userId,
-      character: this.companion.id,
-      startedAt: new Date(this.liveAt),
-      seconds,
-      spentMinor: this.spentMinor,
-      costUsd,
-      tokens,
-      endReason: reason,
-    }).catch((error: Error) => {
+    await MatchCompanionCall.updateOne(
+      { callId: this.id },
+      {
+        $set: { seconds, spentMinor: this.spentMinor, costUsd, tokens, endReason },
+        $setOnInsert: {
+          user: this.userId,
+          character: this.companion.id,
+          startedAt: new Date(this.liveAt),
+          ageClearedAt: null,
+        },
+      },
+      { upsert: true },
+    ).catch((error: Error) => {
       // eslint-disable-next-line no-console
       console.error(`[companion] ${this.id} was not saved: ${error.message}`);
     });
-    /* Not waited for: a new call must not be held up by the last one's notes. */
-    if (reason !== 'restart' && reason !== 'age') void this.remember();
   }
 
   /** Boils the call down to notes, then lets the words go. */
@@ -358,8 +377,8 @@ class CompanionCall {
     this.words.length = 0;
     if (!said) return;
     const key = { user: this.userId, character: this.companion.id };
-    const before = await MatchCompanionMemory.findOne(key).select('notes').lean();
     try {
+      const before = await MatchCompanionMemory.findOne(key).select('notes').lean();
       const notes = cleanNotes(
         await geminiText(memoryPrompt(this.companion, before?.notes ?? '', transcript)),
       );
