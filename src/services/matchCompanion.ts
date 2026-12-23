@@ -68,6 +68,9 @@ async function secondsToday(userId: string): Promise<number> {
   return rows.reduce((sum, row) => sum + row.seconds, 0);
 }
 
+/** A call that stops the next one: they said they are under 18, and staff haven't cleared it. */
+export const AGE_BLOCK = { endReason: 'age', ageClearedAt: null };
+
 /** A one-use pass to open a call, for someone who can pay for its first seconds. */
 export async function companionTicket(userId: string, characterId: string): Promise<string> {
   const companion = companionOf(characterId);
@@ -76,8 +79,10 @@ export async function companionTicket(userId: string, characterId: string): Prom
     throw new ApiError(503, 'AI calls aren’t set up yet — add GEMINI_API_KEY to the server.');
   }
   /* They told a companion they are under 18: support has to look before they can call again. */
-  if (await MatchCompanionCall.exists({ user: userId, endReason: 'age' })) {
-    throw ApiError.forbidden('Match is only for people 18 and over.');
+  if (await MatchCompanionCall.exists({ user: userId, ...AGE_BLOCK })) {
+    throw ApiError.forbidden(
+      'Match is only for people 18 and over. If you are and this is a mistake, write to support@onedeck.africa.',
+    );
   }
   if ((await secondsToday(userId)) >= env.companion.dailySeconds) {
     throw ApiError.forbidden('That’s today’s limit for AI calls. Come back tomorrow.');

@@ -9,11 +9,13 @@ import {
   MatchTopup,
   MatchVerification,
 } from '../models/MatchMoney';
+import { MatchCompanionCall } from '../models/MatchCompanion';
 import { MatchDay, MatchProfile } from '../models/MatchProfile';
 import { MatchZonePost } from '../models/MatchZonePost';
 import { User } from '../models/User';
 import { audit } from '../services/audit';
 import { deletePost, restorePosts } from './matchZones.controller';
+import { AGE_BLOCK } from '../services/matchCompanion';
 import * as hub from '../services/matchHub';
 import { hoursAt, matchDay } from '../services/matchHours';
 import { refreshNights } from '../services/matchNights';
@@ -357,6 +359,75 @@ export async function declineMatchSection(req: Request, res: Response): Promise<
     summary: `Declined ${label}'s request to change Match section`,
   });
   res.json({ success: true, data: { declined: true } });
+}
+
+/* ------------------------------------------------------------- AI calls --- */
+
+/** Accounts that can't call an AI companion because they told one they are under 18. */
+export async function matchAiBlocks(_req: Request, res: Response): Promise<void> {
+  const blocks = await MatchCompanionCall.aggregate<{
+    _id: mongoose.Types.ObjectId;
+    at: Date;
+    clearedBefore: number;
+  }>([
+    { $match: { endReason: 'age' } },
+    {
+      $group: {
+        _id: '$user',
+        at: { $max: '$startedAt' },
+        open: { $sum: { $cond: [{ $ifNull: ['$ageClearedAt', false] }, 0, 1] } },
+        clearedBefore: { $sum: { $cond: [{ $ifNull: ['$ageClearedAt', false] }, 1, 0] } },
+      },
+    },
+    { $match: { open: { $gt: 0 } } },
+    { $sort: { at: -1 } },
+    { $limit: 200 },
+  ]);
+  const ids = blocks.map((block) => block._id);
+  const [users, profiles] = await Promise.all([
+    User.find({ _id: { $in: ids } })
+      .select(PEOPLE_FIELDS)
+      .lean(),
+    MatchProfile.find({ user: { $in: ids } })
+      .select('user age')
+      .lean(),
+  ]);
+  const userOf = new Map(users.map((u) => [String(u._id), u]));
+  const ageOf = new Map(profiles.map((p) => [String(p.user), p.age ?? null]));
+  res.json({
+    success: true,
+    data: blocks.map((block) => ({
+      userId: String(block._id),
+      name: userOf.get(String(block._id))?.name ?? 'Unknown',
+      email: userOf.get(String(block._id))?.email ?? '',
+      /** The age they typed when they set up Match. */
+      age: ageOf.get(String(block._id)) ?? null,
+      at: block.at,
+      clearedBefore: block.clearedBefore,
+    })),
+  });
+}
+
+/**
+ * Lets someone call the AI companions again, once staff are satisfied they are
+ * 18 or over. The calls stay on record as looked at, and saying it again
+ * blocks them again.
+ */
+export async function clearMatchAiBlock(req: Request, res: Response): Promise<void> {
+  const { profile, label } = await profileFor(String(req.params.userId));
+  const result = await MatchCompanionCall.updateMany(
+    { user: profile.user, ...AGE_BLOCK },
+    { ageClearedAt: new Date() },
+  );
+  if (!result.modifiedCount) throw ApiError.notFound('They aren’t blocked from AI calls');
+  await audit(req, {
+    action: 'match.ai.unblocked',
+    targetType: 'user',
+    targetId: profile.user,
+    targetLabel: label,
+    summary: `Let ${label} call Match's AI again, after they had said they were under 18`,
+  });
+  res.json({ success: true, data: { cleared: true } });
 }
 
 /* ---------------------------------------------------------------- money --- */
