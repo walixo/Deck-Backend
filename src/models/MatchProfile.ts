@@ -115,6 +115,12 @@ export interface IMatchProfile extends Document {
   streak: { count: number; best: number; lastDay: string };
   /** Which email alerts they get. All on until they turn one off. */
   emailAlerts: MatchEmailAlerts;
+  /**
+   * The version of the privacy policy and terms they were last told about: the
+   * one they joined under, or whose notice in the lobby they closed. Empty on
+   * profiles made before notices, so those people see the current one.
+   */
+  policySeen: string;
   /** Last time they opened Match, to the hour: the nightly email goes only to people seen lately. */
   seenAt: Date | null;
   /** When the last "Match opens tonight" email went, so it goes once a night. */
@@ -122,6 +128,13 @@ export interface IMatchProfile extends Document {
   createdAt: Date;
   updatedAt: Date;
 }
+
+/**
+ * The privacy policy and terms now in force. Change it, and the wording of the
+ * notice in the frontend's `lobby/PolicyNotice.tsx`, when a change to them is
+ * one people must be told about: everyone then sees the notice once.
+ */
+export const MATCH_POLICY = '2026-12-23';
 
 const profileSchema = new Schema<IMatchProfile>(
   {
@@ -183,6 +196,7 @@ const profileSchema = new Schema<IMatchProfile>(
       calls: { type: Boolean, default: true },
       nightly: { type: Boolean, default: true },
     },
+    policySeen: { type: String, default: '' },
     seenAt: { type: Date, default: null },
     nightlyEmailAt: { type: Date, default: null },
   },
