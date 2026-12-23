@@ -106,6 +106,8 @@ export const updateMatchProfileSchema = z
     city: cityField.optional(),
     bio: bioField.optional(),
     billing: z.enum(MATCH_BILLINGS).optional(),
+    /** The policy version whose notice they closed. */
+    policySeen: z.string().max(20).optional(),
     /* Any of the three; the ones left out keep their setting. */
     emailAlerts: z
       .object({

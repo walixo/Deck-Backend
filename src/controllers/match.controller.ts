@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { MatchCall, MatchReport } from '../models/MatchCall';
-import { MatchProfile, MatchPush, type IMatchProfile } from '../models/MatchProfile';
+import { MATCH_POLICY, MatchProfile, MatchPush, type IMatchProfile } from '../models/MatchProfile';
 import { MatchEntry, MatchGift } from '../models/MatchMoney';
 import { describeDevice } from '../services/device';
 import { cancelDatesBetween } from './matchDates.controller';
@@ -107,6 +107,8 @@ function toProfileResponse(profile: IMatchProfile, pings = false) {
     city: profile.city ?? '',
     bio: profile.bio ?? '',
     streak: streakView(profile),
+    /* The policy version to tell them about, or null if they already know. */
+    policyNotice: profile.policySeen === MATCH_POLICY ? null : MATCH_POLICY,
     emailAlerts: {
       dates: profile.emailAlerts?.dates !== false,
       calls: profile.emailAlerts?.calls !== false,
@@ -214,6 +216,7 @@ export async function createMe(req: Request, res: Response): Promise<void> {
     city: input.city,
     bio: input.bio,
     adultAt: new Date(),
+    policySeen: MATCH_POLICY,
     zones: joining(input.zones),
     /* An unknown or own code is ignored, not refused: it shouldn't block signing up. */
     invitedBy: await inviterFor(input.invite, req.user!._id),
@@ -241,6 +244,8 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   }
   if (input.city !== undefined) profile.city = input.city;
   if (input.bio !== undefined) profile.bio = input.bio;
+  /* Only the current one: a page left open can't close a notice it never showed. */
+  if (input.policySeen === MATCH_POLICY) profile.policySeen = MATCH_POLICY;
   if (input.emailAlerts) {
     for (const [alert, on] of Object.entries(input.emailAlerts)) {
       if (typeof on === 'boolean') profile.set(`emailAlerts.${alert}`, on);
