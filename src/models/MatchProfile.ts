@@ -81,7 +81,7 @@ export interface IMatchProfile extends Document {
   creditMinor: number;
   /** The same credit by where it came from; spent bonus → gift → paid. */
   pots: MatchPots;
-  /** Paid time past the free minutes: per second (₦2/s) or per minute (₦100). */
+  /** Paid time past the free minutes: per second (₦1/s) or per minute (₦50). */
   billing: MatchBilling;
   /** ISO 3166 country code they chose, e.g. NG. Empty until asked. Matching prefers the same one. */
   country: string;
