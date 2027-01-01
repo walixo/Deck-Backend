@@ -30,10 +30,10 @@ export const MATCH_CURRENCY = 'NGN';
 
 export const MATCH_PRICES = {
   /** Paid time by the whole minute, for whoever pays to keep a call going; free with Match+. */
-  minute: 100_00,
-  /** Paid time by the second: ₦2, about ₦120 a minute, for those who'd rather pay for what they use. */
-  second: 2_00,
-  /** Time with an AI companion, by the second: ₦60 a minute, half a call between people. */
+  minute: 50_00,
+  /** Paid time by the second: ₦1, about ₦60 a minute, for those who'd rather pay for what they use. */
+  second: 1_00,
+  /** Time with an AI companion, by the second: ₦60 a minute. Google bills Deck for each one. */
   companionSecond: 1_00,
   gift: { rose: 200_00, drink: 500_00 } satisfies Record<MatchGiftKind, number>,
   /*
